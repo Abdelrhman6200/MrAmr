@@ -220,3 +220,17 @@ test('removeDemoData takes the sample out and keeps the real Head of Company', a
   assert.equal(await db.get("SELECT 1 FROM users WHERE email LIKE '%@taskflow.local'"), undefined);
   assert.equal(await removeDemoData(db), 0, 'nothing left');
 });
+
+test('the company centers are created once, with their gathering times', async () => {
+  const { addGatheringCenters } = await import('../src/bootstrap.js');
+  await db.run("DELETE FROM centers WHERE name LIKE 'سنتر%' OR name LIKE 'قاعة%'");
+  await db.run("DELETE FROM app_state WHERE key = 'gather_centers'");
+  assert.equal(await addGatheringCenters(db), 9);
+  const rows = await db.all('SELECT c.name, d.day, d.gather_time FROM centers c JOIN center_days d ON d.center_id = c.id ORDER BY d.day, d.gather_time');
+  assert.equal(rows.length, 9);
+  assert.deepEqual(rows.find((r) => r.name === 'سنتر المنير'), { name: 'سنتر المنير', day: 'sat', gather_time: '15:30' });
+  assert.deepEqual(rows.filter((r) => r.day === 'mon').map((r) => r.gather_time), ['08:00', '11:30', '15:00']);
+  assert.equal(await addGatheringCenters(db), 0, 'once');
+  await db.run("DELETE FROM centers WHERE name = 'سنتر iQ'");
+  assert.equal(await addGatheringCenters(db), 0, 'a removed center stays removed');
+});

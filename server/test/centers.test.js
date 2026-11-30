@@ -117,3 +117,20 @@ test('a full center warns before overbooking', async () => {
   const b = await api('hoc', 'POST', '/centers/assignments', { center_id: center.id, instructor_id: ids.ins1, day: 'fri', start_time: '11:00', end_time: '13:00', round_id: round.id });
   assert.equal(b.body.code, 'center_full');
 });
+
+test('a center keeps the days it meets and its gathering time', async () => {
+  const bad = await api('ops', 'POST', '/centers', { name: 'Bad time', days: [{ day: 'sat', gather_time: '8:30am' }] });
+  assert.equal(bad.status, 400);
+  const created = await api('ops', 'POST', '/centers', { name: 'Gather Center', days: [{ day: 'mon', gather_time: '15:00' }, { day: 'sat', gather_time: '08:30' }] });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.days, [{ day: 'sat', gather_time: '08:30' }, { day: 'mon', gather_time: '15:00' }], 'in week order');
+
+  // Editing the details leaves the days; sending days replaces them.
+  assert.equal((await api('ops', 'PATCH', `/centers/${created.body.id}`, { city: 'Giza' })).body.days.length, 2);
+  const changed = await api('ops', 'PATCH', `/centers/${created.body.id}`, { days: [{ day: 'tue', gather_time: '08:30' }] });
+  assert.deepEqual(changed.body.days, [{ day: 'tue', gather_time: '08:30' }]);
+  const listed = (await api('cs1', 'GET', '/centers')).body.centers.find((c) => c.id === created.body.id);
+  assert.deepEqual(listed.days, [{ day: 'tue', gather_time: '08:30' }], 'everyone sees them');
+  assert.equal((await api('ins1', 'PATCH', `/centers/${created.body.id}`, { days: [] })).status, 403);
+  assert.equal((await api('ops', 'DELETE', `/centers/${created.body.id}`)).status, 204);
+});

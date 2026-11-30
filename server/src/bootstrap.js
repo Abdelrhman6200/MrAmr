@@ -11,6 +11,7 @@ export async function bootstrap(db, env = process.env, { allowDemo = true, autoS
   const outcome = await firstRun(db, env, allowDemo);
   await addAccounts(db, env);
   await addDemoAccounts(db);
+  await addGatheringCenters(db);
   // Template data for trying the app, loaded once without anyone clicking anything.
   if (autoSample) {
     try {
@@ -142,5 +143,36 @@ async function createAccounts(db, rows, hash, label) {
       console.log(`${label}: created ${email} (${role}).`);
     }
   }
+  return added;
+}
+
+// The company's centers and when everyone gathers at each on its days (24-hour
+// times), created once per database: a center that exists, or is removed later,
+// is left alone. Edit them on the Centers page.
+const CENTERS = [
+  ['سنتر المصري حصري', 'sat', '08:30'],
+  ['سنتر الفردوس', 'sat', '12:30'],
+  ['سنتر المنير', 'sat', '15:30'],
+  ['سنتر المصري ستار', 'sun', '08:00'],
+  ['سنتر جلاكسي', 'sun', '12:00'],
+  ['سنتر بين الجناين', 'mon', '08:00'],
+  ['قاعة تارجت (سنتر أوك)', 'mon', '11:30'],
+  ['سنتر المصري هرم', 'mon', '15:00'],
+  ['سنتر iQ', 'tue', '08:30'],
+];
+
+export async function addGatheringCenters(db) {
+  if (await readCounter(db, 'gather_centers')) return 0;
+  let added = 0;
+  await db.tx(async (tx) => {
+    for (const [name, day, gather] of CENTERS) {
+      if (await tx.get('SELECT 1 FROM centers WHERE name = ?', [name])) continue;
+      const { id } = await tx.get('INSERT INTO centers (name, capacity) VALUES (?, 2) RETURNING id', [name]);
+      await tx.run('INSERT INTO center_days (center_id, day, gather_time) VALUES (?, ?, ?)', [id, day, gather]);
+      added++;
+    }
+    await bump(tx, 'gather_centers');
+  });
+  if (added) console.log(`Centers: created ${added}.`);
   return added;
 }

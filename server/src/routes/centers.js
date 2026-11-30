@@ -85,18 +85,49 @@ export default function centerRoutes({ db }) {
     return f;
   }
 
+  // The days each center meets and its gathering time, in week order.
+  async function withDays(centers, q = db) {
+    const rows = await q.all('SELECT center_id, day, gather_time FROM center_days WHERE center_id = ANY(?::int[])', [centers.map((c) => c.id)]);
+    return centers.map((c) => ({
+      ...c,
+      active: !!c.active,
+      days: rows
+        .filter((d) => d.center_id === c.id)
+        .map((d) => ({ day: d.day, gather_time: d.gather_time }))
+        .sort((a, b) => WEEKDAYS.indexOf(a.day) - WEEKDAYS.indexOf(b.day)),
+    }));
+  }
+
+  // [{day, gather_time}]: one gathering time per weekday.
+  function cleanDays(days) {
+    if (!Array.isArray(days)) throw badRequest('days must be a list');
+    const seen = new Map();
+    for (const d of days) seen.set(oneOf(d?.day, WEEKDAYS, 'day'), time(d.gather_time, 'gather_time'));
+    return [...seen].map(([day, gather_time]) => ({ day, gather_time }));
+  }
+
+  const saveDays = async (q, centerId, days) => {
+    await q.run('DELETE FROM center_days WHERE center_id = ?', [centerId]);
+    for (const d of days) await q.run('INSERT INTO center_days (center_id, day, gather_time) VALUES (?, ?, ?)', [centerId, d.day, d.gather_time]);
+  };
+
   r.get('/', async (req, res) => {
     const where = req.query.all === '1' ? '' : 'WHERE c.active = 1';
     const centers = await db.all(`${CENTER_SELECT} ${where} ORDER BY c.active DESC, c.city, c.name`);
-    res.json({ centers: centers.map((c) => ({ ...c, active: !!c.active })), can_manage: isAdmin(req.user) });
+    res.json({ centers: await withDays(centers), can_manage: isAdmin(req.user) });
   });
 
   r.post('/', async (req, res) => {
     requireAdmin(req.user);
     const f = centerFields(req.body || {});
+    const days = req.body?.days !== undefined ? cleanDays(req.body.days) : [];
     const k = Object.keys(f);
-    const { id } = await db.get(`INSERT INTO centers (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')}) RETURNING id`, k.map((x) => f[x]));
-    res.status(201).json(await db.get(`${CENTER_SELECT} WHERE c.id = ?`, [id]));
+    const id = await db.tx(async (tx) => {
+      const { id } = await tx.get(`INSERT INTO centers (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')}) RETURNING id`, k.map((x) => f[x]));
+      await saveDays(tx, id, days);
+      return id;
+    });
+    res.status(201).json((await withDays([await db.get(`${CENTER_SELECT} WHERE c.id = ?`, [id])]))[0]);
   });
 
   r.patch('/:id', async (req, res) => {
@@ -104,9 +135,13 @@ export default function centerRoutes({ db }) {
     const c = await centerById(idParam(req.params.id));
     if (!c) throw notFound('Center not found');
     const f = centerFields(req.body || {}, c);
+    const days = req.body?.days !== undefined ? cleanDays(req.body.days) : null;
     const k = Object.keys(f);
-    if (k.length) await db.run(`UPDATE centers SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE id = ?`, [...k.map((x) => f[x]), c.id]);
-    res.json(await db.get(`${CENTER_SELECT} WHERE c.id = ?`, [c.id]));
+    await db.tx(async (tx) => {
+      if (k.length) await tx.run(`UPDATE centers SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE id = ?`, [...k.map((x) => f[x]), c.id]);
+      if (days) await saveDays(tx, c.id, days);
+    });
+    res.json((await withDays([await db.get(`${CENTER_SELECT} WHERE c.id = ?`, [c.id])]))[0]);
   });
 
   r.delete('/:id', async (req, res) => {

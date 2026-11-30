@@ -3381,3 +3381,75 @@ html[lang='ar'] .auth-pitch h1 {
   font-weight: 600;
   text-align: start;
 }
+
+/* Centers: gathering times */
+.gather-board {
+  margin-bottom: 16px;
+}
+.gather-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.gather-day {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.gather-day h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: var(--accent);
+}
+.gather-day ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.gather-day li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.gather-day li:last-child {
+  border-bottom: 0;
+}
+.gather-day li b {
+  font-variant-numeric: tabular-nums;
+}
+.gather-cell {
+  white-space: nowrap;
+}
+.gather-chip {
+  display: inline-block;
+  margin: 1px 4px 1px 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 12.5px;
+}
+html[dir='rtl'] .gather-chip {
+  margin: 1px 0 1px 4px;
+}
+.gather-line {
+  margin-top: 6px;
+}
+.gather-edit {
+  display: grid;
+  gap: 6px;
+}
+.gather-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+.gather-row input[type='time'] {
+  width: 130px;
+}

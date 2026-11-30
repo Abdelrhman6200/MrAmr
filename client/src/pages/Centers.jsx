@@ -31,13 +31,17 @@ function CenterModal({ center, onClose, onSaved }) {
     notes: center?.notes || '',
     active: center ? !!center.active : true,
   }));
+  // The days it meets and the gathering time on each: { sat: '08:30', … }.
+  const [days, setDays] = useState(() => Object.fromEntries((center?.days || []).map((d) => [d.day, d.gather_time])));
+  const setDay = (day, v) => setDays((x) => (v === null ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== day)) : { ...x, [day]: v }));
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
     try {
-      const body = { ...form, capacity: Number(form.capacity) };
+      if (Object.values(days).some((v) => !v)) return setError(t('centers.gatherMissing'));
+      const body = { ...form, capacity: Number(form.capacity), days: DAYS.filter((d) => days[d]).map((d) => ({ day: d, gather_time: days[d] })) };
       if (center) await api.patch(`/centers/${center.id}`, body);
       else await api.post('/centers', body);
       notify(t('centers.saved'), 'success');
@@ -91,6 +95,18 @@ function CenterModal({ center, onClose, onSaved }) {
             {t('centers.contact')}
             <input value={form.contact_name} onChange={set('contact_name')} />
           </label>
+        </div>
+        <div className="gather-edit">
+          <div className="field-label">{t('centers.days')}</div>
+          <p className="muted sm">{t('centers.daysHint')}</p>
+          {DAYS.map((d) => (
+            <div key={d} className="gather-row">
+              <label className="check">
+                <input type="checkbox" checked={days[d] !== undefined} onChange={(e) => setDay(d, e.target.checked ? days[d] || '09:00' : null)} /> {t(`day.${d}`)}
+              </label>
+              {days[d] !== undefined && <input type="time" dir="ltr" value={days[d]} onChange={(e) => setDay(d, e.target.value)} aria-label={t('centers.gather')} />}
+            </div>
+          ))}
         </div>
         <label>
           {t('centers.notes')}
@@ -336,6 +352,15 @@ function CenterSheet({ center, onClose }) {
               <div className="muted">
                 {[center.address, center.city].filter(Boolean).join(' · ')}
               </div>
+              {center.days?.length > 0 && (
+                <div className="gather-line">
+                  {center.days.map((d) => (
+                    <span key={d.day} className="gather-chip">
+                      {t(`day.${d.day}`)} {t('centers.gatherAt')} <b dir="ltr">{d.gather_time}</b>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
             <dl className="extra">
               {center.contact_name && (
@@ -525,6 +550,38 @@ function Schedule({ centers, rounds, assignments, reload }) {
   );
 }
 
+// Each day with the centers that meet then and when everyone gathers there.
+function GatherBoard({ centers }) {
+  const { t } = useApp();
+  const byDay = DAYS.map((day) => [
+    day,
+    centers
+      .flatMap((c) => c.days.filter((d) => d.day === day).map((d) => ({ id: c.id, name: c.name, time: d.gather_time })))
+      .sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name)),
+  ]).filter(([, list]) => list.length);
+  if (!byDay.length) return null;
+  return (
+    <section className="panel gather-board">
+      <h2>{t('centers.board')}</h2>
+      <div className="gather-days">
+        {byDay.map(([day, list]) => (
+          <div key={day} className="gather-day">
+            <h3>{t(`day.${day}`)}</h3>
+            <ul>
+              {list.map((x) => (
+                <li key={x.id}>
+                  <span>{x.name}</span>
+                  <b dir="ltr">{x.time}</b>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function CentersTable({ reload }) {
   const { t, version, notify } = useApp();
   const admin = useCenterAdmin();
@@ -557,6 +614,7 @@ function CentersTable({ reload }) {
         )}
       </div>
       {list && list.length === 0 && <Empty icon="centers">{t('centers.none')}</Empty>}
+      {list && <GatherBoard centers={list.filter((c) => c.active)} />}
       {list && list.length > 0 && (
         <div className="table-wrap">
           <table className="table">
@@ -564,6 +622,7 @@ function CentersTable({ reload }) {
               <tr>
                 <th>{t('centers.name')}</th>
                 <th>{t('centers.city')}</th>
+                <th>{t('centers.gather')}</th>
                 <th>{t('centers.address')}</th>
                 <th>{t('centers.phone')}</th>
                 <th>{t('centers.contact')}</th>
@@ -583,6 +642,17 @@ function CentersTable({ reload }) {
                     </button>
                   </td>
                   <td>{c.city}</td>
+                  <td className="gather-cell">
+                    {c.days.length === 0 ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      c.days.map((d) => (
+                        <span key={d.day} className="gather-chip">
+                          {t(`day.${d.day}`)} <b dir="ltr">{d.gather_time}</b>
+                        </span>
+                      ))
+                    )}
+                  </td>
                   <td className="sm">{c.address}</td>
                   <td dir="ltr" className="phone-cell">
                     {c.phone && <a href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}>{c.phone}</a>}

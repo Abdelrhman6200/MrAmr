@@ -17,6 +17,7 @@ const BACKUP_TABLES = [
   'calls',
   'call_logs',
   'centers',
+  'center_days',
   'availability_rounds',
   'availability',
   'center_assignments',

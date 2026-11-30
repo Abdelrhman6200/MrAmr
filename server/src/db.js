@@ -10,7 +10,7 @@
 const NOW = "to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')";
 
 // Bump when the schema below changes; startup re-applies it once.
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -194,6 +194,15 @@ CREATE TABLE IF NOT EXISTS centers (
   notes TEXT DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT ${NOW}
+);
+
+-- The days a center holds its class and when everyone gathers there (HH:MM).
+CREATE TABLE IF NOT EXISTS center_days (
+  id SERIAL PRIMARY KEY,
+  center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  gather_time TEXT NOT NULL,
+  UNIQUE (center_id, day)
 );
 
 CREATE TABLE IF NOT EXISTS availability_rounds (

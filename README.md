@@ -71,6 +71,7 @@ This is only the demo setup. The real hierarchy is data: the Head of Company or 
 - **Bulk user import**: on the Users page, upload an Excel or CSV sheet of people (name and email, plus optional role, manager email, job title and password). Roles can be written in English or Arabic. People without a password get a generated one, shown once and downloadable as a sign-in sheet to hand out.
 - **English and Arabic**: switch language from the top bar, the login screen or your profile. Arabic flips the whole layout right-to-left. The choice is saved to your account.
 - **Calendar**: a month view of due dates for you, your team or everything you can see. Double-click a day to create a task due that day.
+- **Centers**: each center has the days it meets and the gathering (تجمع) time on each, shown by day on the Centers page and on the printable sheet.
 - **Team**: a collapsible org chart and a by-department directory. Each person sees their own team alone (their department, their reporting line and anyone they cover for); the Head of Company and the Operations Manager see everyone.
 - **Reports**: completion by department, status and priority breakdowns, weekly created-vs-completed throughput, and project health.
 - **Notifications**: you're notified when you're assigned a task, when your review is requested, when work is approved or sent back for changes, when someone comments, and when work is completed or blocked.
