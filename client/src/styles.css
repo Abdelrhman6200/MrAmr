@@ -3453,3 +3453,21 @@ html[dir='rtl'] .gather-chip {
 .gather-row input[type='time'] {
   width: 130px;
 }
+
+/* Task filters: custom dates */
+.date-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.date-range label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.date-range input[type='date'] {
+  width: auto;
+}

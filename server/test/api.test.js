@@ -216,3 +216,36 @@ test('each team sees its own team alone; leadership and the Operations Manager s
   assert.equal((await api('ins1', 'GET', `/users/${ids.ins1}`)).status, 200);
   assert.equal((await api('ceo', 'GET', `/users/${ids.cs1}`)).status, 200);
 });
+
+test('task filters: due-date presets and a custom range', async () => {
+  const { localDate } = await import('../src/time.js');
+  const { weekStart } = await import('../src/weekly.js');
+  const add = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const today = localDate();
+  const start = weekStart(today);
+  const make = async (title, due) => (await api('ceo', 'POST', '/tasks', { title: `Filter ${title}`, due_date: due, assignee_id: ids.ceo })).body.id;
+  const made = {
+    tomorrow: await make('tomorrow', add(today, 1)),
+    thisWeekEnd: await make('this week end', add(start, 6)),
+    nextWeekStart: await make('next week start', add(start, 7)),
+    nextWeekEnd: await make('next week end', add(start, 13)),
+    farAway: await make('far away', add(today, 90)),
+  };
+  const titles = async (query) => (await api('ceo', 'GET', `/tasks?q=Filter&${query}`)).body.map((t) => t.id);
+
+  assert.ok((await titles('due=tomorrow')).includes(made.tomorrow));
+  assert.ok(!(await titles('due=tomorrow')).includes(made.farAway));
+  const thisWeek = await titles('due=thisweek');
+  assert.ok(thisWeek.includes(made.thisWeekEnd) && !thisWeek.includes(made.nextWeekStart));
+  const nextWeek = await titles('due=nextweek');
+  assert.ok(nextWeek.includes(made.nextWeekStart) && nextWeek.includes(made.nextWeekEnd) && !nextWeek.includes(made.thisWeekEnd) && !nextWeek.includes(made.farAway));
+
+  // A custom range, with either end open.
+  const range = await titles(`due=custom&from=${add(start, 7)}&to=${add(start, 13)}`);
+  assert.deepEqual([made.nextWeekStart, made.nextWeekEnd].sort(), range.sort());
+  assert.ok((await titles(`from=${add(today, 60)}`)).includes(made.farAway));
+  assert.ok(!(await titles(`to=${add(today, 60)}`)).includes(made.farAway));
+  assert.equal((await api('ceo', 'GET', '/tasks?from=soon')).status, 400);
+  const month = await titles('due=month');
+  assert.ok(!month.includes(made.farAway));
+});

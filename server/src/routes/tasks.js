@@ -2,9 +2,12 @@ import express, { Router } from 'express';
 import { HttpError, badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
 import { PRIORITIES, ROLES, STATUSES, TASK_TYPES, TRACKS, isManagerRole, keys } from '../meta.js';
 import { localDate, nowUtc } from '../time.js';
+import { weekStart } from '../weekly.js';
 import { translate } from '../../../client/src/i18n.js';
 import { stepsFor } from './sops.js';
 import { normaliseSop } from '../../../client/src/sops.js';
+
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 export const TASK_SELECT = `
   SELECT t.*, p.name AS project_name, p.color AS project_color,
@@ -179,8 +182,21 @@ export default function taskRoutes({ db, access }) {
     if (q.due === 'overdue') add("t.status != 'done' AND t.due_date < ?", today);
     if (q.due === 'today') add('t.due_date = ?', today);
     if (q.due === 'week') add("t.status != 'done' AND t.due_date BETWEEN ? AND ?", today, localDate(7));
-    if (q.from) add('t.due_date >= ?', String(q.from));
-    if (q.to) add('t.due_date <= ?', String(q.to));
+    if (q.due === 'tomorrow') add('t.due_date = ?', localDate(1));
+    // The working week runs Saturday to Friday.
+    if (q.due === 'thisweek' || q.due === 'nextweek') {
+      const start = addDays(weekStart(today), q.due === 'nextweek' ? 7 : 0);
+      add('t.due_date BETWEEN ? AND ?', start, addDays(start, 6));
+    }
+    if (q.due === 'month') {
+      const [y, m] = today.split('-').map(Number);
+      add('t.due_date BETWEEN ? AND ?', `${today.slice(0, 7)}-01`, `${today.slice(0, 7)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`);
+    }
+    // A custom range (either end may be left open); 'due=custom' is just the picker being open.
+    const from = optionalDate(q.from, 'from');
+    const to = optionalDate(q.to, 'to');
+    if (from) add('t.due_date >= ?', from);
+    if (to) add('t.due_date <= ?', to);
 
     const limit = Math.min(Math.max(Math.floor(Number(q.limit)) || 500, 1), 1000);
     const rows = await db.all(

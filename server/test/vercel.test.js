@@ -63,8 +63,8 @@ test('with a database it serves the API at the rewritten path', { skip: !process
   const { token } = await setup.json();
   const tasks = await fetch(`${base}/api/index?__path=tasks`, { headers: { authorization: `Bearer ${token}` } });
   assert.equal(tasks.status, 200);
-  // The template data was loaded for them without any button.
-  assert.ok((await tasks.json()).length > 20);
+  // A live site starts without sample data (SAMPLE_DATA=1 brings it back).
+  assert.deepEqual(await tasks.json(), []);
   const dash = await (await fetch(`${base}/api/index?__path=dashboard`, { headers: { authorization: `Bearer ${token}` } })).json();
-  assert.ok(Object.values(dash.counts).reduce((a, b) => a + b, 0) >= 5);
+  assert.equal(Object.values(dash.counts).reduce((a, b) => a + b, 0), 0);
 });

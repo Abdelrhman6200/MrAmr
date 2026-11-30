@@ -12,6 +12,7 @@ export async function bootstrap(db, env = process.env, { allowDemo = true, autoS
   await addAccounts(db, env);
   await addDemoAccounts(db);
   await addGatheringCenters(db);
+  await mergeDuplicateCenters(db);
   // Template data for trying the app, loaded once without anyone clicking anything.
   if (autoSample) {
     try {
@@ -165,6 +166,10 @@ export async function addGatheringCenters(db) {
   if (await readCounter(db, 'gather_centers')) return 0;
   let added = 0;
   await db.tx(async (tx) => {
+    // Several server instances start together on Vercel: one at a time, and the
+    // ones after it find it done.
+    await tx.run('SELECT pg_advisory_xact_lock(4246)');
+    if (await readCounter(tx, 'gather_centers')) return;
     for (const [name, day, gather] of CENTERS) {
       if (await tx.get('SELECT 1 FROM centers WHERE name = ?', [name])) continue;
       const { id } = await tx.get('INSERT INTO centers (name, capacity) VALUES (?, 2) RETURNING id', [name]);
@@ -175,4 +180,49 @@ export async function addGatheringCenters(db) {
   });
   if (added) console.log(`Centers: created ${added}.`);
   return added;
+}
+
+// Instances that started together each created these centers (before the lock
+// above): merge the copies of each into one, once. The one kept is the one with
+// the most sessions (else the oldest); sessions, days and the availability
+// choices that named a copy move to it.
+export async function mergeDuplicateCenters(db) {
+  if (await readCounter(db, 'centers_deduped')) return 0;
+  let removed = 0;
+  await db.tx(async (tx) => {
+    await tx.run('SELECT pg_advisory_xact_lock(4246)');
+    if (await readCounter(tx, 'centers_deduped')) return;
+    const rows = await tx.all(
+      `SELECT c.id, c.name, (SELECT COUNT(*) FROM center_assignments a WHERE a.center_id = c.id)::int AS sessions
+       FROM centers c WHERE c.name = ANY(?::text[]) ORDER BY c.name, sessions DESC, c.id`,
+      [CENTERS.map((c) => c[0])],
+    );
+    const keep = new Map(); // name -> the center kept
+    const copies = new Map(); // a removed copy -> the center kept
+    for (const r of rows) {
+      if (!keep.has(r.name)) keep.set(r.name, r.id);
+      else copies.set(r.id, keep.get(r.name));
+    }
+    for (const [copy, kept] of copies) {
+      await tx.run('UPDATE center_assignments SET center_id = ? WHERE center_id = ?', [kept, copy]);
+      await tx.run('INSERT INTO center_days (center_id, day, gather_time) SELECT ?, day, gather_time FROM center_days WHERE center_id = ? ON CONFLICT (center_id, day) DO NOTHING', [kept, copy]);
+      await tx.run('DELETE FROM centers WHERE id = ?', [copy]);
+      removed++;
+    }
+    if (copies.size) {
+      for (const a of await tx.all('SELECT id, center_ids FROM availability')) {
+        let ids;
+        try {
+          ids = JSON.parse(a.center_ids);
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(ids) || !ids.some((i) => copies.has(i))) continue;
+        await tx.run('UPDATE availability SET center_ids = ? WHERE id = ?', [JSON.stringify([...new Set(ids.map((i) => copies.get(i) ?? i))]), a.id]);
+      }
+    }
+    await bump(tx, 'centers_deduped');
+  });
+  if (removed) console.log(`Centers: merged ${removed} duplicate(s).`);
+  return removed;
 }

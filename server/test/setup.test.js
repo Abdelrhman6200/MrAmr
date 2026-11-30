@@ -234,3 +234,32 @@ test('the company centers are created once, with their gathering times', async (
   await db.run("DELETE FROM centers WHERE name = 'سنتر iQ'");
   assert.equal(await addGatheringCenters(db), 0, 'a removed center stays removed');
 });
+
+test('duplicate company centers are merged into one, keeping the sessions', async () => {
+  const { addGatheringCenters, mergeDuplicateCenters } = await import('../src/bootstrap.js');
+  await db.run("DELETE FROM centers WHERE name LIKE 'سنتر%' OR name LIKE 'قاعة%'");
+  await db.run("DELETE FROM app_state WHERE key IN ('gather_centers', 'centers_deduped')");
+  await addGatheringCenters(db);
+  // Two more copies made by instances that started together; one already has a session.
+  for (let i = 0; i < 2; i++) {
+    const { id } = await db.get("INSERT INTO centers (name, capacity) VALUES ('سنتر المنير', 2) RETURNING id");
+    await db.run("INSERT INTO center_days (center_id, day, gather_time) VALUES (?, 'sat', '15:30')", [id]);
+  }
+  const copies = await db.all("SELECT id FROM centers WHERE name = 'سنتر المنير' ORDER BY id");
+  assert.equal(copies.length, 3);
+  const ins = await db.get("SELECT id FROM users WHERE role = 'ceo' LIMIT 1");
+  await db.run("INSERT INTO center_assignments (center_id, instructor_id, day, start_time, end_time) VALUES (?, ?, 'sat', '15:30', '17:00')", [copies[2].id, ins.id]);
+  await db.run("INSERT INTO availability_rounds (title, created_by) VALUES ('Round', ?)", [ins.id]);
+  const round = await db.get('SELECT id FROM availability_rounds ORDER BY id DESC LIMIT 1');
+  await db.run('INSERT INTO availability (round_id, instructor_id, center_ids) VALUES (?, ?, ?)', [round.id, ins.id, JSON.stringify([copies[0].id, copies[1].id, copies[2].id])]);
+  await db.run("DELETE FROM app_state WHERE key = 'centers_deduped'");
+
+  assert.equal(await mergeDuplicateCenters(db), 2);
+  const left = await db.all("SELECT id FROM centers WHERE name = 'سنتر المنير'");
+  assert.deepEqual(left.map((c) => c.id), [copies[2].id], 'the one with the session is kept');
+  assert.equal((await db.get('SELECT COUNT(*)::int AS n FROM center_assignments WHERE center_id = ?', [copies[2].id])).n, 1);
+  assert.deepEqual((await db.all('SELECT day, gather_time FROM center_days WHERE center_id = ?', [copies[2].id])).map((d) => [d.day, d.gather_time]), [['sat', '15:30']]);
+  assert.deepEqual(JSON.parse((await db.get('SELECT center_ids FROM availability WHERE round_id = ?', [round.id])).center_ids), [copies[2].id]);
+  assert.equal((await db.get('SELECT COUNT(*)::int AS n FROM centers WHERE name LIKE ?', ['سنتر%'])).n, 8, 'the other centers are untouched');
+  assert.equal(await mergeDuplicateCenters(db), 0, 'once');
+});

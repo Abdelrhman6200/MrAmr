@@ -240,12 +240,33 @@ export function TaskFilters({ filters, setFilters, projects, people, showScope =
           ))}
         </select>
       )}
-      <select value={filters.due || ''} onChange={set('due')}>
+      <select
+        value={filters.due || (filters.from || filters.to ? 'custom' : '')}
+        // A preset replaces any custom dates; "custom" keeps them for the pickers below.
+        onChange={(e) => setFilters({ ...filters, due: e.target.value, ...(e.target.value === 'custom' ? {} : { from: '', to: '' }) })}
+      >
         <option value="">{t('filter.anyDue')}</option>
         <option value="overdue">{t('filter.overdue')}</option>
         <option value="today">{t('filter.today')}</option>
+        <option value="tomorrow">{t('filter.tomorrow')}</option>
         <option value="week">{t('filter.week')}</option>
+        <option value="thisweek">{t('filter.thisWeek')}</option>
+        <option value="nextweek">{t('filter.nextWeek')}</option>
+        <option value="month">{t('filter.thisMonth')}</option>
+        <option value="custom">{t('filter.custom')}</option>
       </select>
+      {(filters.due === 'custom' || filters.from || filters.to) && (
+        <span className="date-range">
+          <label>
+            {t('filter.from')}
+            <input type="date" value={filters.from || ''} max={filters.to || undefined} onChange={set('from')} />
+          </label>
+          <label>
+            {t('filter.to')}
+            <input type="date" value={filters.to || ''} min={filters.from || undefined} onChange={set('to')} />
+          </label>
+        </span>
+      )}
       {Object.values(filters).some(Boolean) && (
         <button className="link" onClick={() => setFilters({})}>
           {t('common.clear')}
