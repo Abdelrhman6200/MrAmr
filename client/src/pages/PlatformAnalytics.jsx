@@ -53,7 +53,8 @@ function mapColumns(columns, patterns) {
 }
 const pickRows = (sheet, map) => sheet.rows.map((r) => Object.fromEntries(Object.entries(map).map(([k, c]) => [k, c ? r[c] : ''])));
 
-export const canEditPlatform = (meta, user) => ['product', 'executive', 'operations'].includes(meta.roles[user.role]?.department);
+// Mirrors server/src/routes/platform.js: the product team and leadership.
+export const canEditPlatform = (meta, user) => meta.roles[user.role]?.department === 'product' || meta.userAdminRoles.includes(user.role);
 
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
@@ -64,7 +65,7 @@ export default function Analytics() {
   const [editing, setEditing] = useState(null);
 
   useEffect(() => {
-    api.get('/platform/stats', { weeks: 12 }).then(setStats);
+    api.get('/platform/stats', { weeks: 12 }).then(setStats).catch(() => setStats({ weeks: [] }));
   }, [version]);
 
   if (!stats) return <Spinner />;
@@ -249,7 +250,7 @@ function StudentProgress({ editable }) {
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
 
   useEffect(() => {
-    const timer = setTimeout(() => api.get('/platform/progress', filters).then(setData), 200);
+    const timer = setTimeout(() => api.get('/platform/progress', filters).then(setData).catch(() => setData({ courses: [], students: [], total: 0 })), 200);
     return () => clearTimeout(timer);
   }, [filters, version]);
 

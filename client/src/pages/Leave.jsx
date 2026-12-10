@@ -185,7 +185,7 @@ export function TeamLeave() {
 
 // Team → Shifts: each person's weekly hours; managers edit their team's.
 export function Shifts() {
-  const { user, users, meta, t, version, refresh, notify, isManager } = useApp();
+  const { users, meta, t, version, refresh, notify, isUserAdmin, reportIds } = useApp();
   const [data, setData] = useState(null);
   const [editing, setEditing] = useState(null);
   useEffect(() => {
@@ -203,7 +203,8 @@ export function Shifts() {
       notify(err.message, 'error');
     }
   };
-  const mine = users.filter((u) => u.manager_id === user.id || u.id === user.id);
+  // Whose shifts this user may set (PUT /shifts/:id): their reporting line, or anyone for leadership.
+  const mine = isUserAdmin ? users : users.filter((u) => reportIds.has(u.id));
 
   return (
     <div className="cover">
@@ -228,7 +229,7 @@ export function Shifts() {
       <section className="panel">
         <div className="panel-head">
           <h2>{t('shifts.week')}</h2>
-          {isManager && !editing && (
+          {mine.length > 0 && !editing && (
             <select value="" onChange={(e) => e.target.value && setEditing({ user_id: Number(e.target.value), shifts: data.shifts.filter((s) => s.user_id === Number(e.target.value)).map(({ weekday, start_time, end_time }) => ({ weekday, start_time, end_time })) })}>
               <option value="">{t('shifts.edit')}</option>
               {mine.map((u) => (

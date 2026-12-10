@@ -83,10 +83,14 @@ test('a new assistant gets their duties straight away, in their language', async
   assert.equal((await asst.call('GET', '/tasks?scope=mine&type=weekly_duties')).body.length, 1);
 
   assert.equal((await asst.call('PATCH', `/users/${asst.user.id}`, { language: 'ar' })).status, 200);
-  assert.equal(await ensureWeeklyDuties(db, '2026-12-05'), 4); // all four assistants
-  const next = (await asst.call('GET', '/tasks?scope=mine&type=weekly_duties')).body.find((t) => t.weekly_key === '2026-12-05');
-  assert.equal(next.title, 'المهام الأسبوعية — أسبوع 2026-12-05');
-  assert.equal(next.due_date, '2026-12-11');
+  // A week that is always ahead (the current one was made by the first request).
+  const { localDate } = await import('../src/time.js');
+  const week = weekStart(localDate(14));
+  const friday = new Date(Date.parse(`${week}T00:00:00Z`) + 6 * 864e5).toISOString().slice(0, 10);
+  assert.equal(await ensureWeeklyDuties(db, week), 4); // all four assistants
+  const next = (await asst.call('GET', '/tasks?scope=mine&type=weekly_duties')).body.find((t) => t.weekly_key === week);
+  assert.equal(next.title, `المهام الأسبوعية — أسبوع ${week}`);
+  assert.equal(next.due_date, friday);
   const detail = (await asst.call('GET', `/tasks/${next.id}`)).body;
   assert.equal(detail.checklist[3].text, 'حل كتاب المستر');
 });

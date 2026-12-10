@@ -7,7 +7,7 @@ import Cover from './Cover.jsx';
 import { Shifts, TeamLeave } from './Leave.jsx';
 
 function Node({ user, childrenOf, depth = 0 }) {
-  const { roleLabel, deptOf, user: me, t } = useApp();
+  const { roleLabel, deptOf, user: me, t, seesWorkOf } = useApp();
   const kids = childrenOf.get(user.id) || [];
   const [open, setOpen] = useState(depth < 2);
   return (
@@ -29,9 +29,11 @@ function Node({ user, childrenOf, depth = 0 }) {
         </div>
         <DeptTag department={deptOf(user.role)} />
         {kids.length > 0 && <span className="muted sm">{t('team.reports', { n: kids.length })}</span>}
-        <Link className="link sm" to={`/tasks?assignee_id=${user.id}`}>
-          {t('team.tasks')}
-        </Link>
+        {seesWorkOf(user.id) && (
+          <Link className="link sm" to={`/tasks?assignee_id=${user.id}`}>
+            {t('team.tasks')}
+          </Link>
+        )}
       </div>
       {open && kids.length > 0 && (
         <ul>
@@ -45,7 +47,7 @@ function Node({ user, childrenOf, depth = 0 }) {
 }
 
 export default function Team() {
-  const { users, meta, deptOf, t, deptLabel, roleLabel } = useApp();
+  const { users, meta, deptOf, t, deptLabel, roleLabel, seesWorkOf } = useApp();
   const [params, setParams] = useSearchParams();
   const mode = params.get('tab') || 'chart';
   const setMode = (tab) => setParams(tab === 'chart' ? {} : { tab });
@@ -104,15 +106,26 @@ export default function Team() {
             return (
               <section key={key} className="panel" style={{ borderTop: `4px solid ${d.color}` }}>
                 <h2>{deptLabel(key)}</h2>
-                {people.map((u) => (
-                  <Link key={u.id} to={`/tasks?assignee_id=${u.id}`} className="person-row">
-                    <Avatar name={u.name} color={u.avatar_color} size={28} />
-                    <div>
-                      <div>{u.name}</div>
-                      <div className="muted sm">{u.title || roleLabel(u.role)}</div>
+                {people.map((u) => {
+                  const body = (
+                    <>
+                      <Avatar name={u.name} color={u.avatar_color} size={28} />
+                      <div>
+                        <div>{u.name}</div>
+                        <div className="muted sm">{u.title || roleLabel(u.role)}</div>
+                      </div>
+                    </>
+                  );
+                  return seesWorkOf(u.id) ? (
+                    <Link key={u.id} to={`/tasks?assignee_id=${u.id}`} className="person-row">
+                      {body}
+                    </Link>
+                  ) : (
+                    <div key={u.id} className="person-row">
+                      {body}
                     </div>
-                  </Link>
-                ))}
+                  );
+                })}
               </section>
             );
           })}

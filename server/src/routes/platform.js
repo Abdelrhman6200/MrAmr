@@ -4,7 +4,7 @@
 // are behind or haven't been seen can be sent to Customer Service as a call list.
 import { Router } from 'express';
 import { badRequest, forbidden, requiredString } from '../http.js';
-import { departmentOf } from '../meta.js';
+import { departmentOf, isLeadership } from '../meta.js';
 import { DAY, localDate, nowUtc } from '../time.js';
 import { weekStart } from '../weekly.js';
 import { audit } from '../audit.js';
@@ -13,8 +13,9 @@ const STAT_FIELDS = ['total_users', 'new_users', 'active_users', 'sessions', 'av
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Who sees the numbers, and who changes them.
-const canSee = (user) => ['product', 'executive', 'operations', 'customer_service', 'academic', 'content'].includes(departmentOf(user.role));
-const canEdit = (user) => ['product', 'executive', 'operations'].includes(departmentOf(user.role));
+// The same people who see the Platform page; students' phones stay with them.
+const canSee = (user) => ['product', 'executive', 'operations', 'customer_service'].includes(departmentOf(user.role));
+const canEdit = (user) => departmentOf(user.role) === 'product' || isLeadership(user.role);
 
 const num = (v) => {
   if (v === '' || v == null) return null;

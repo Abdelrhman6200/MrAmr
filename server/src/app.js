@@ -161,7 +161,8 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
   app.use('/api', api);
 
   if (staticDir && fs.existsSync(staticDir)) {
-    app.use(express.static(staticDir));
+    // redirect: false — /guides (the page) shares its name with the videos' folder.
+    app.use(express.static(staticDir, { redirect: false }));
     app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(staticDir, 'index.html')));
   }
 

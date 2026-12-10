@@ -65,12 +65,18 @@ test('CEO sees every task; an instructor only sees their own scope', async () =>
   assert.ok(mine.some((t) => t.title === 'Record Lesson 2: Newton’s Laws'));
 });
 
-test('managers see their whole reporting line', async () => {
+test('managers see their whole reporting line; leadership sees every team', async () => {
   const opsTasks = (await api('ops', 'GET', '/tasks?scope=team')).body;
   // Operations Manager -> Head of Content -> Instructors
   assert.ok(opsTasks.some((t) => t.assignee_id === ids.ins1));
-  const marketingHidden = (await api('ops', 'GET', '/tasks')).body;
-  assert.ok(!marketingHidden.some((t) => t.title === 'Design social media creatives'));
+  // A department head doesn't see another team's work…
+  assert.ok(!(await api('hoc', 'GET', '/tasks')).body.some((t) => t.title === 'Design social media creatives'));
+  // …leadership (the Operations Manager) does, but changes it only through the reporting line.
+  const marketing = (await api('ops', 'GET', '/tasks')).body.find((t) => t.title === 'Design social media creatives');
+  assert.ok(marketing);
+  const detail = (await api('ops', 'GET', `/tasks/${marketing.id}`)).body;
+  assert.equal(detail.can_edit, false);
+  assert.equal((await api('ops', 'PATCH', `/tasks/${marketing.id}`, { priority: 'low' })).status, 403);
 });
 
 test('hidden tasks return 404, not 403', async () => {
@@ -201,14 +207,15 @@ test('each team sees its own team alone; leadership and the Operations Manager s
   assert.ok(everyone.some((u) => u.role === 'cs_head') && everyone.some((u) => u.role === 'instructor') && everyone.some((u) => u.role === 'product_owner'));
   assert.equal((await api('ops', 'GET', '/users')).body.length, everyone.length);
 
-  const dept = (people, d) => people.every((u) => u.department === d);
+  // Your own team, plus the managers you report to up to the top (not their teams).
+  const dept = (people, d, above = []) => people.every((u) => u.department === d || above.includes(u.id));
   const mine = (await api('ins1', 'GET', '/users')).body;
-  assert.ok(mine.length >= 4 && dept(mine, 'content'), 'an instructor sees the content team only');
-  assert.ok(mine.some((u) => u.id === ids.hoc) && mine.some((u) => u.id === ids.ins2));
+  assert.ok(mine.length >= 4 && dept(mine, 'content', [ids.ops, ids.ceo]), 'an instructor sees the content team and their managers');
+  assert.ok(mine.some((u) => u.id === ids.hoc) && mine.some((u) => u.id === ids.ins2) && mine.some((u) => u.id === ids.ops));
   const cs = (await api('cs1', 'GET', '/users')).body;
-  assert.ok(cs.length >= 4 && dept(cs, 'customer_service'));
+  assert.ok(cs.length >= 4 && dept(cs, 'customer_service', [ids.ceo]));
   const mkt = (await api('mkt1', 'GET', '/users')).body;
-  assert.ok(dept(mkt, 'marketing'));
+  assert.ok(dept(mkt, 'marketing', [ids.ceo]));
 
   // A person's page is the same: another team's member isn't found, your own team's is.
   assert.equal((await api('ins1', 'GET', `/users/${ids.cs1}`)).status, 404);

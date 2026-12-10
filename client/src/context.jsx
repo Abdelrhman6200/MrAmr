@@ -137,6 +137,21 @@ export function AppProvider({ children }) {
     const deptOf = (role) => meta?.roles[role]?.department;
     const isCsManager = (role) => deptOf(role) === 'customer_service' && meta?.roles[role]?.level !== 'member';
     const covering = user ? delegations.filter((d) => d.active && d.deputy_id === user.id) : [];
+    const isLeadership = user ? !!meta?.userAdminRoles.includes(user.role) : false;
+    // Everyone below the user in the org chart, plus the lines of the managers
+    // they act for today (the server's reportsOf): whom they manage.
+    const reportIds = new Set();
+    if (user) {
+      const kids = new Map();
+      for (const u of users) if (u.manager_id) kids.set(u.manager_id, [...(kids.get(u.manager_id) || []), u.id]);
+      const stack = [...(kids.get(user.id) || []), ...covering.flatMap((d) => kids.get(d.user_id) || [])];
+      while (stack.length) {
+        const id = stack.pop();
+        if (id === user.id || reportIds.has(id)) continue;
+        reportIds.add(id);
+        stack.push(...(kids.get(id) || []));
+      }
+    }
     const locale = localeOf(lang);
     setActiveLocale(locale);
     return {
@@ -178,7 +193,11 @@ export function AppProvider({ children }) {
       deptLabel: (d) => label('dept', d, meta?.departments[d]?.label),
       deptColor: (d) => meta?.departments[d]?.color ?? '#64748b',
       isManager: user ? meta?.roles[user.role]?.level !== 'member' || covering.length > 0 : false,
-      isUserAdmin: user ? meta?.userAdminRoles.includes(user.role) : false,
+      isUserAdmin: isLeadership,
+      reportIds,
+      // Whose task list is worth opening: one's own, one's reporting line, the
+      // managers acted for, or anyone for leadership (others show only shared tasks).
+      seesWorkOf: (id) => !!user && (id === user.id || isLeadership || reportIds.has(id) || covering.some((d) => d.user_id === id)),
       userById: (id) => users.find((u) => u.id === id),
     };
   }, [user, meta, users, reviewers, delegations, booting, bootError, boot, version, refresh, logout, notify, toast, lang, setLang]);

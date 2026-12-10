@@ -55,7 +55,8 @@ export default function callRoutes({ db, access }) {
     ]);
   const listById = (id, q = db) => q.get('SELECT * FROM call_lists WHERE id = ?', [id]);
 
-  r.use((req, _res, next) => next(canUseCalls(req.user) ? undefined : forbidden('Calls are available to the Customer Service team')));
+  // A deputy acting today for a Customer Service manager uses calls like them.
+  r.use((req, _res, next) => next(canUseCalls(req.user) || isCallManager(req.user) ? undefined : forbidden('Calls are available to the Customer Service team')));
 
   const agents = async (q = db) =>
     (await q.all('SELECT id, name, role, avatar_color, title FROM users WHERE active = 1 ORDER BY name')).filter(

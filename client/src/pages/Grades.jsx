@@ -9,10 +9,13 @@ import { readSpreadsheet } from '../sheet.js';
 const KINDS = ['homework', 'exam', 'quiz'];
 
 // Who enters marks (the rest who see this page only look them up).
-export const canGrade = (meta, user) => ['executive', 'operations', 'academic'].includes(meta.roles[user.role]?.department);
-export const canSeeGrades = (meta, user) => canGrade(meta, user) || ['content', 'customer_service'].includes(meta.roles[user.role]?.department);
+// Mirrors server/src/routes/grades.js: the academic team and leadership enter
+// marks; operations, content and customer service only read them.
+const isLeadership = (meta, user) => meta.userAdminRoles.includes(user.role);
+export const canGrade = (meta, user) => isLeadership(meta, user) || meta.roles[user.role]?.department === 'academic';
+export const canSeeGrades = (meta, user) => canGrade(meta, user) || ['operations', 'content', 'customer_service'].includes(meta.roles[user.role]?.department);
 // The Head of Academic Material (and leadership) reviews the common mistakes.
-const canReviewMistakes = (meta, user) => user.role === 'academic_head' || ['executive', 'operations'].includes(meta.roles[user.role]?.department);
+const canReviewMistakes = (meta, user) => user.role === 'academic_head' || isLeadership(meta, user);
 
 // Marks for homework, exams and quizzes. A barcode scanner types the student's
 // code and Enter, so scanning a book jumps straight to that student's mark.
@@ -370,7 +373,7 @@ function Mistakes({ assessment, onAll }) {
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
 
   useEffect(() => {
-    const timer = setTimeout(() => api.get('/grades/mistakes', { ...filters, ...(assessment ? { a: assessment, status: '' } : {}) }).then(setRows), 200);
+    const timer = setTimeout(() => api.get('/grades/mistakes', { ...filters, ...(assessment ? { a: assessment, status: '' } : {}) }).then(setRows).catch(() => setRows([])), 200);
     return () => clearTimeout(timer);
   }, [filters, assessment, version]);
 

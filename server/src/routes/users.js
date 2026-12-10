@@ -26,18 +26,21 @@ export default function userRoutes({ db, access }) {
     res.json(rows.filter((u) => (includeInactive || u.active) && (includeInactive || visible.has(u.id) || u.id === req.user.id)).map(withDept));
   });
 
+  // Pick lists reach across teams: names and roles only, no contact details.
+  const pickable = (u) => ({ id: u.id, name: u.name, title: u.title, role: u.role, avatar_color: u.avatar_color, manager_id: u.manager_id, department: departmentOf(u.role) });
+
   // Who can be picked to review a task: managers only, from any team.
   r.get('/reviewers', async (_req, res) => {
     const ids = access.reviewerIds();
     const rows = await db.all('SELECT * FROM users WHERE active = 1 ORDER BY name');
-    res.json(rows.filter((u) => ids.has(u.id)).map(withDept));
+    res.json(rows.filter((u) => ids.has(u.id)).map(pickable));
   });
 
   r.get('/assignable', async (req, res) => {
     const projectId = optionalId(req.query.project_id, 'project_id') ?? null;
     const ids = await access.assignableIds(req.user, projectId);
     const rows = await db.all('SELECT * FROM users WHERE active = 1 ORDER BY name');
-    res.json(rows.filter((u) => ids.has(u.id)).map(withDept));
+    res.json(rows.filter((u) => ids.has(u.id)).map(pickable));
   });
 
   r.get('/:id', async (req, res) => {

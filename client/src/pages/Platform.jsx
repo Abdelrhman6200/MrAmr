@@ -35,7 +35,7 @@ export default function Platform() {
 
   useEffect(() => {
     setTasks(null);
-    if (current.types.length) api.get('/tasks', { type: current.types.join(',') }).then(setTasks);
+    if (current.types.length) api.get('/tasks', { type: current.types.join(',') }).then(setTasks).catch(() => setTasks([]));
   }, [tab, version]);
 
   const stats = useMemo(() => {

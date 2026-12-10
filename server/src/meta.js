@@ -22,7 +22,8 @@ export const ROLES = {
   media_producer: { label: 'Video Editor & Photographer', department: 'content', level: 'member' },
   academic_head: { label: 'Head of Academic Material', department: 'academic', level: 'manager' },
   assistant: { label: 'Teaching Assistant', department: 'academic', level: 'member' },
-  halls_head: { label: 'Head of Exam Halls', department: 'academic', level: 'member' },
+  // A team leader under the Head of Academic Material: assigns the halls and sections.
+  halls_head: { label: 'Head of Exam Halls', department: 'academic', level: 'manager', lead: true },
   marketing_manager: { label: 'Marketing Manager', department: 'marketing', level: 'manager' },
   marketing_member: { label: 'Marketing Team Member', department: 'marketing', level: 'member' },
   sysops_manager: { label: 'Systems Operations Lead', department: 'systems_ops', level: 'manager' },
@@ -36,8 +37,13 @@ export const ROLES = {
   platform_member: { label: 'Platform Team Member', department: 'product', level: 'member' },
 };
 
-// Roles allowed to create/edit user accounts.
+// Roles allowed to create/edit user accounts. They are also the company's
+// leadership: they see every team's people and work (changing it still follows
+// the reporting line, except for the Head of Company).
 export const USER_ADMIN_ROLES = ['ceo', 'ops_manager'];
+export const isLeadership = (role) => USER_ADMIN_ROLES.includes(role);
+// A team leader: manager rights over their department's members, under its head.
+export const isLeadRole = (role) => !!ROLES[role]?.lead;
 
 // Roles that manage offline centers, availability rounds and center schedules.
 export const CENTER_ADMIN_ROLES = ['ceo', 'ops_manager', 'head_of_content'];

@@ -29,8 +29,9 @@ export function leaveRoutes({ db, access }) {
   r.get('/', async (req, res) => {
     const me = req.user;
     const today = localDate();
-    const team = [...access.reportsOf(me.id)];
     const everyone = me.role === 'ceo' || access.canAdminUsers(me);
+    // Leadership decides anyone's leave, so it sees everyone's requests.
+    const team = everyone ? (await db.all('SELECT id FROM users WHERE active = 1 AND id <> ?', [me.id])).map((u) => u.id) : [...access.reportsOf(me.id)];
     const [mine, team_requests, off] = await Promise.all([
       db.all(`${SELECT} WHERE l.user_id = ? ORDER BY l.starts_on DESC LIMIT 50`, [me.id]),
       db.all(`${SELECT} WHERE l.user_id = ANY(?::int[]) AND (l.status = 'pending' OR l.ends_on >= ?) ORDER BY l.status = 'pending' DESC, l.starts_on`, [team, today]),

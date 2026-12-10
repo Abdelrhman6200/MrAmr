@@ -4,7 +4,7 @@
 // on their book: scanning it finds them.
 import { Router } from 'express';
 import { badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
-import { TRACKS, departmentOf, keys } from '../meta.js';
+import { TRACKS, departmentOf, isLeadership, keys } from '../meta.js';
 import { nowUtc } from '../time.js';
 
 const KINDS = ['homework', 'exam', 'quiz'];
@@ -15,10 +15,12 @@ const track = (v) => (v ? oneOf(String(v), keys(TRACKS), 'track') : '');
 const TRACK_WORDS = { general: /^(general|عام|عامة|ثانوية عامة)$/i, azhar: /^(azhar|أزهر|ازهر)$/i, baccalaureate: /^(baccalaureate|bac|بكالوريا|البكالوريا)$/i };
 const trackFrom = (v) => Object.keys(TRACK_WORDS).find((k) => TRACK_WORDS[k].test(String(v || '').trim())) || '';
 
-export const canGrade = (user) => ['executive', 'operations', 'academic'].includes(departmentOf(user.role));
-export const canSeeGrades = (user) => canGrade(user) || ['content', 'customer_service'].includes(departmentOf(user.role));
+// Leadership and the academic team enter marks; operations, content and Customer
+// Service look them up.
+export const canGrade = (user) => isLeadership(user.role) || departmentOf(user.role) === 'academic';
+export const canSeeGrades = (user) => canGrade(user) || ['operations', 'content', 'customer_service'].includes(departmentOf(user.role));
 // The Head of Academic Material (and leadership) reviews the common mistakes.
-export const canReviewMistakes = (user) => user.role === 'academic_head' || ['executive', 'operations'].includes(departmentOf(user.role));
+export const canReviewMistakes = (user) => user.role === 'academic_head' || isLeadership(user.role);
 const MISTAKE_STATUSES = ['new', 'reviewed'];
 
 export default function gradeRoutes({ db }) {

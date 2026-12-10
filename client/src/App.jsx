@@ -23,9 +23,15 @@ import Audit from './pages/Audit.jsx';
 import Calls from './pages/Calls.jsx';
 import Centers from './pages/Centers.jsx';
 import { Spinner } from './components/ui.jsx';
+import { canSeePlatform } from './pages/Platform.jsx';
+import { canSeeGrades } from './pages/Grades.jsx';
+
+// Pages outside someone's nav go back to the dashboard rather than load and
+// collect refusals (the server enforces the same rules).
+const Only = ({ when, children }) => (when ? children : <Navigate to="/" replace />);
 
 function Routed() {
-  const { user, booting, meta, bootError } = useApp();
+  const { user, booting, meta, bootError, isUserAdmin } = useApp();
   const location = useLocation();
   if (booting)
     return (
@@ -53,10 +59,10 @@ function Routed() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/sops" element={<Sops />} />
         <Route path="/guides" element={<Guides />} />
-        <Route path="/platform" element={<Platform />} />
+        <Route path="/platform" element={<Only when={canSeePlatform(meta, user)}><Platform /></Only>} />
         <Route path="/recurring" element={<Recurring />} />
-        <Route path="/grades" element={<Grades />} />
-        <Route path="/audit" element={<Audit />} />
+        <Route path="/grades" element={<Only when={canSeeGrades(meta, user)}><Grades /></Only>} />
+        <Route path="/audit" element={<Only when={isUserAdmin}><Audit /></Only>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

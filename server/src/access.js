@@ -1,22 +1,26 @@
 // Hierarchy-based access rules.
 //
-// - The Head of Company (ceo) sees and can do everything.
+// - The Head of Company (ceo) sees and can do everything. The Operations
+//   Manager (leadership) also sees everyone's work, but changes it like any manager.
 // - Everyone else sees work that involves themselves or anyone in their
 //   reporting line (direct and indirect reports), plus everything in projects
 //   they own or are a member of.
 // - Tasks can be assigned to yourself, your reporting line, or any manager
-//   (so e.g. Customer Service can raise a bug with the Product Owner).
+//   (so e.g. Customer Service can raise a bug with the Product Owner). A team
+//   leader can also assign to the members of their department.
 // - People lists and the org chart show a team alone: your department, your
-//   reporting line and anyone you cover for. Leadership and the Operations
-//   Manager (who run the accounts) see everyone.
+//   reporting line, the managers above you, and anyone you cover for.
+//   Leadership (Head of Company, Operations Manager) sees everyone.
 // - Only a manager can review a task (see reviewerIds).
 // - A deputy acting for a manager (a delegation covering today) also has that
 //   manager's reporting line and reviews, as if it were their own.
 import { bump, readCounter } from './db.js';
-import { departmentOf, isManagerRole, USER_ADMIN_ROLES } from './meta.js';
+import { departmentOf, isLeadRole, isLeadership, isManagerRole, USER_ADMIN_ROLES } from './meta.js';
 import { localDate } from './time.js';
 
 export const isCeo = (user) => user.role === 'ceo';
+// Leadership sees every team's people and work.
+const seesAll = (user) => isCeo(user) || isLeadership(user.role);
 
 export function makeAccess(db) {
   // The org chart is cached in memory. Several server instances may run at once,
@@ -125,7 +129,7 @@ export function makeAccess(db) {
 
   // Returns { sql, params } restricting a `tasks t` query to what the user may see.
   async function taskScope(user) {
-    if (isCeo(user)) return { sql: 'TRUE', params: [] };
+    if (seesAll(user)) return { sql: 'TRUE', params: [] };
     const team = [...teamIds(user)];
     const projects = [...(await projectIdsFor(user))];
     return {
@@ -135,12 +139,12 @@ export function makeAccess(db) {
   }
 
   async function projectScope(user) {
-    if (isCeo(user)) return { sql: 'TRUE', params: [] };
+    if (seesAll(user)) return { sql: 'TRUE', params: [] };
     return { sql: 'p.id = ANY(?::int[])', params: [[...(await projectIdsFor(user))]] };
   }
 
   async function canViewProject(user, project) {
-    return isCeo(user) || (await projectIdsFor(user)).has(project.id);
+    return seesAll(user) || (await projectIdsFor(user)).has(project.id);
   }
 
   function canManageProject(user, project) {
@@ -154,7 +158,7 @@ export function makeAccess(db) {
   }
 
   async function canViewTask(user, task) {
-    if (isCeo(user)) return true;
+    if (seesAll(user)) return true;
     const team = teamIds(user);
     if ([task.assignee_id, task.reporter_id, task.reviewer_id].some((id) => id != null && team.has(id))) return true;
     return task.project_id != null && (await projectIdsFor(user)).has(task.project_id);
@@ -195,6 +199,10 @@ export function makeAccess(db) {
     if (isCeo(user)) return active;
     const ids = teamIds(user);
     for (const r of rows) if (isManagerRole(r.role)) ids.add(r.id);
+    if (isLeadRole(user.role)) {
+      const dept = departmentOf(user.role);
+      for (const r of rows) if (departmentOf(r.role) === dept) ids.add(r.id);
+    }
     if (projectId != null) {
       const p = await projectById(projectId);
       const member = p && (await db.get('SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?', [projectId, user.id]));
@@ -211,10 +219,17 @@ export function makeAccess(db) {
   // The people `user` can see in lists and the org chart: their own team alone.
   function visibleIds(user) {
     const rows = chart().rows.filter((r) => r.active);
-    if (isCeo(user) || canAdminUsers(user)) return new Set(rows.map((r) => r.id));
+    if (seesAll(user)) return new Set(rows.map((r) => r.id));
     const dept = departmentOf(user.role);
     const ids = new Set(rows.filter((r) => departmentOf(r.role) === dept).map((r) => r.id));
     for (const id of teamIds(user)) ids.add(id);
+    // Who you report to, up to the top.
+    const byId = new Map(chart().rows.map((r) => [r.id, r]));
+    const up = new Set([user.id]);
+    for (let m = byId.get(user.id)?.manager_id; m != null && !up.has(m); m = byId.get(m)?.manager_id) {
+      up.add(m);
+      ids.add(m);
+    }
     return new Set([...ids].filter((id) => rows.some((r) => r.id === id)));
   }
 

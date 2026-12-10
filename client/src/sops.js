@@ -572,7 +572,8 @@ export function typesFor(taskTypes, department) {
 // without an owner, any manager); leadership and operations change any.
 export function canEditSop(roles, role, taskTypes, type) {
   const r = roles[role];
-  if (!r || r.level === 'member') return false;
+  // Team leaders follow the procedures their department head sets.
+  if (!r || r.level === 'member' || r.lead) return false;
   if (r.department === 'executive' || r.department === 'operations') return true;
   const t = taskTypes.find((x) => x.key === type);
   return !!t && (!t.owner || t.owner === r.department);
