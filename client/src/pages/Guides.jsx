@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useApp } from "../context.jsx";
+import { isLeadershipUser, useApp } from "../context.jsx";
 import Icon from "../components/Icon.jsx";
 
 // The video guide for each role (Arabic, in /public/guides): watch it here or
@@ -32,7 +32,7 @@ const file = (role) =>
 export default function Guides() {
   const { user, meta, t, roleLabel } = useApp();
   const mine = GUIDES.includes(user.role) ? user.role : null;
-  const seesAll = meta.userAdminRoles.includes(user.role);
+  const seesAll = isLeadershipUser(meta, user);
   const [playing, setPlaying] = useState(mine);
   const others = GUIDES.filter((r) => r !== mine);
 

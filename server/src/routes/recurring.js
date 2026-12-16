@@ -2,7 +2,7 @@
 // its own task (with the type's SOP as its checklist), created by weekly.js.
 import { Router } from 'express';
 import { badRequest, forbidden, idParam, notFound, oneOf, optionalId, requiredString } from '../http.js';
-import { PRIORITIES, TASK_TYPES, TRACKS, keys } from '../meta.js';
+import { PRIORITIES, TASK_TYPES, TRACKS, isLeadership, keys } from '../meta.js';
 import { ensureRecurring, periodOf } from '../weekly.js';
 import { audit } from '../audit.js';
 
@@ -18,7 +18,7 @@ export default function recurringRoutes({ db, access }) {
     LEFT JOIN users rv ON rv.id = r.reviewer_id LEFT JOIN projects p ON p.id = r.project_id`;
 
   // Who may change one: whoever set it up, whoever manages the assignee, the Head of Company.
-  const canManage = (user, row) => user.role === 'ceo' || row.created_by === user.id || access.managesUser(user, row.assignee_id);
+  const canManage = (user, row) => isLeadership(user) || row.created_by === user.id || access.managesUser(user, row.assignee_id);
 
   async function fields(user, b, current = {}) {
     const f = {
@@ -52,7 +52,7 @@ export default function recurringRoutes({ db, access }) {
   r.get('/', async (req, res) => {
     const me = req.user;
     const rows =
-      me.role === 'ceo'
+      isLeadership(me)
         ? await db.all(`${SELECT} ORDER BY r.active DESC, r.title`)
         : await db.all(`${SELECT} WHERE r.created_by = ? OR r.assignee_id = ANY(?::int[]) ORDER BY r.active DESC, r.title`, [me.id, [...access.teamIds(me)]]);
     res.json(rows.map((row) => ({ ...row, next_due: row.active ? periodOf(row)?.due ?? null : null, can_manage: canManage(me, row) })));

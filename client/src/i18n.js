@@ -598,6 +598,8 @@ const en = {
   'users.active': 'Active',
   'users.inactive': 'Inactive',
   'users.activeLabel': 'Active (can sign in)',
+  'users.admin': 'Admin',
+  'users.adminLabel': 'Admin: leadership rights in any role (accounts, and every team’s work)',
   'users.jobTitle': 'Job title',
   'users.jobTitleHint': '(optional, defaults to role)',
   'users.password': 'Password',
@@ -1532,6 +1534,8 @@ const ar = {
   'users.active': 'نشط',
   'users.inactive': 'غير نشط',
   'users.activeLabel': 'نشط (يمكنه تسجيل الدخول)',
+  'users.admin': 'أدمن',
+  'users.adminLabel': 'أدمن: صلاحيات الإدارة مهما كان دوره (الحسابات، وشغل كل الفرق)',
   'users.jobTitle': 'المسمى الوظيفي',
   'users.jobTitleHint': '(اختياري، الافتراضي هو الدور)',
   'users.password': 'كلمة المرور',
@@ -1954,6 +1958,9 @@ const ar = {
 
 // Server error messages → Arabic. Unknown messages are shown as sent.
 const arErrors = {
+  'You cannot remove your own admin rights': 'ماينفعش تشيل صلاحية الأدمن من نفسك',
+  'Add another Head of Company first': 'ضيف رئيس شركة تاني الأول',
+  'You cannot change your own role': 'ماينفعش تغيّر دورك بنفسك',
   'Choose a file to attach': 'اختار ملف ترفقه',
   'That file is too big (4 MB at most)': 'الملف كبير (4 ميجا بالكتير)',
   'A task can have at most 20 files': 'المهمة ممكن يبقى فيها 20 ملف بالكتير',

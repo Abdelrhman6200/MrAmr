@@ -8,7 +8,7 @@
 // - Agents log outcomes on their own calls; managers on any call.
 import { Router } from 'express';
 import { badRequest, forbidden, idParam, notFound, oneOf, optionalId, requiredString } from '../http.js';
-import { CALL_STATUSES, departmentOf, isManagerRole, keys } from '../meta.js';
+import { CALL_STATUSES, departmentOf, isLeadership, isManagerRole, keys } from '../meta.js';
 import { localNowMinute, localTodayStartUtc, nowUtc, utcAgo, DAY } from '../time.js';
 import { likeEscape } from './tasks.js';
 
@@ -21,7 +21,8 @@ const CLOSED = CALL_STATUSES.filter((s) => !s.open).map((s) => s.key);
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$/;
 
 const inCs = (user) => departmentOf(user.role) === 'customer_service';
-export const canUseCalls = (user) => user.role === 'ceo' || inCs(user);
+// Customer Service and leadership.
+export const canUseCalls = (user) => isLeadership(user) || inCs(user);
 const isCsManagerRole = (role) => departmentOf(role) === 'customer_service' && isManagerRole(role);
 
 const cell = (v, max = 300) => String(v ?? '').trim().slice(0, max);
@@ -44,7 +45,7 @@ export default function callRoutes({ db, access }) {
   const r = Router();
   // Customer Service managers and team leaders, and whoever is acting for one today.
   const isCallManager = (user) =>
-    user.role === 'ceo' || (inCs(user) && isManagerRole(user.role)) || [...access.covering(user.id)].some((id) => isCsManagerRole(access.roleOf(id)));
+    isLeadership(user) || (inCs(user) && isManagerRole(user.role)) || [...access.covering(user.id)].some((id) => isCsManagerRole(access.roleOf(id)));
   const notify = (q, userId, message, link, params) =>
     q.run('INSERT INTO notifications (user_id, type, message, link, params) VALUES (?, ?, ?, ?, ?)', [
       userId,

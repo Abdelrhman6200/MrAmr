@@ -71,12 +71,12 @@ test('managers see their whole reporting line; leadership sees every team', asyn
   assert.ok(opsTasks.some((t) => t.assignee_id === ids.ins1));
   // A department head doesn't see another team's work…
   assert.ok(!(await api('hoc', 'GET', '/tasks')).body.some((t) => t.title === 'Design social media creatives'));
-  // …leadership (the Operations Manager) does, but changes it only through the reporting line.
+  // …leadership (the Operations Manager) sees and changes it.
   const marketing = (await api('ops', 'GET', '/tasks')).body.find((t) => t.title === 'Design social media creatives');
   assert.ok(marketing);
   const detail = (await api('ops', 'GET', `/tasks/${marketing.id}`)).body;
-  assert.equal(detail.can_edit, false);
-  assert.equal((await api('ops', 'PATCH', `/tasks/${marketing.id}`, { priority: 'low' })).status, 403);
+  assert.equal(detail.can_edit, true);
+  assert.equal((await api('ops', 'PATCH', `/tasks/${marketing.id}`, { priority: 'low' })).status, 200);
 });
 
 test('hidden tasks return 404, not 403', async () => {

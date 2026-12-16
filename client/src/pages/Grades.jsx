@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { useApp } from '../context.jsx';
+import { isLeadershipUser, useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
 import { Empty, Modal, Spinner, TrackTag, formatDate, todayISO } from '../components/ui.jsx';
 import { readSpreadsheet } from '../sheet.js';
@@ -11,7 +11,7 @@ const KINDS = ['homework', 'exam', 'quiz'];
 // Who enters marks (the rest who see this page only look them up).
 // Mirrors server/src/routes/grades.js: the academic team and leadership enter
 // marks; operations, content and customer service only read them.
-const isLeadership = (meta, user) => meta.userAdminRoles.includes(user.role);
+const isLeadership = isLeadershipUser;
 export const canGrade = (meta, user) => isLeadership(meta, user) || meta.roles[user.role]?.department === 'academic';
 export const canSeeGrades = (meta, user) => canGrade(meta, user) || ['operations', 'content', 'customer_service'].includes(meta.roles[user.role]?.department);
 // The Head of Academic Material (and leadership) reviews the common mistakes.

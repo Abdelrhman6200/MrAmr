@@ -3,7 +3,7 @@
 // canEditRoleSop), or reset them to the built-in version.
 import { Router } from 'express';
 import { badRequest, forbidden, oneOf } from '../http.js';
-import { ROLES, TASK_TYPES, USER_ADMIN_ROLES, isRole, keys } from '../meta.js';
+import { ROLES, TASK_TYPES, USER_ADMIN_ROLES, isLeadership, isRole, keys } from '../meta.js';
 import { canEditSop, normaliseSop, sopFor } from '../../../client/src/sops.js';
 import { canEditRoleSop, normaliseRoleSop } from '../../../client/src/roleSops.js';
 import { localDate, nowUtc } from '../time.js';
@@ -70,7 +70,7 @@ export default function sopRoutes({ db, access }) {
   // Empty steps put the built-in version back.
   r.put('/:type', async (req, res) => {
     const type = oneOf(req.params.type, keys(TASK_TYPES), 'type');
-    if (!canEditSop(ROLES, req.user.role, TASK_TYPES, type)) throw forbidden('Only the managers responsible for this work can change its SOP');
+    if (!isLeadership(req.user) && !canEditSop(ROLES, req.user.role, TASK_TYPES, type)) throw forbidden('Only the managers responsible for this work can change its SOP');
     const b = req.body || {};
     if (!Array.isArray(b.steps)) throw badRequest('steps must be a list');
     const sop = normaliseSop({
@@ -87,7 +87,7 @@ export default function sopRoutes({ db, access }) {
   r.put('/role/:role', async (req, res) => {
     const role = req.params.role;
     if (!isRole(role)) throw badRequest('Unknown role');
-    if (!canEditRoleSop(ROLES, USER_ADMIN_ROLES, req.user.role, role)) throw forbidden('Only the managers of this team can change its SOP');
+    if (!isLeadership(req.user) && !canEditRoleSop(ROLES, USER_ADMIN_ROLES, req.user.role, role)) throw forbidden('Only the managers of this team can change its SOP');
     const sop = normaliseRoleSop(req.body || {});
     await store(db, `role:${role}`, sop, !sop.daily.length && !sop.weekly.length && !sop.system.length, req.user);
     res.json(await customSops(db));

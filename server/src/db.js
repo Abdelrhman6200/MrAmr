@@ -10,7 +10,7 @@
 const NOW = "to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')";
 
 // Bump when the schema below changes; startup re-applies it once.
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -466,6 +466,10 @@ CREATE TABLE IF NOT EXISTS mistakes (
   reviewed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_mistakes_assessment ON mistakes(assessment_id);
+
+-- Added in schema 13: an admin keeps leadership rights in any role (e.g. the
+-- Systems Operations Lead who runs the app).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin INTEGER NOT NULL DEFAULT 0;
 `;
 
 // Turns `?` placeholders into $1, $2 … (ignoring any inside quoted strings).

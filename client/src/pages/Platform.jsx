@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
-import { useApp } from '../context.jsx';
+import { isLeadershipUser, useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
 import { TaskTable } from '../components/TaskViews.jsx';
 import Analytics from './PlatformAnalytics.jsx';
@@ -23,7 +23,7 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).t
 const weekOf = (iso) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 1) % 7));
 
 // Who sees the Platform page: the product team, leadership, and Customer Service (complaints).
-export const canSeePlatform = (meta, user) => ['product', 'executive', 'operations', 'customer_service'].includes(meta.roles[user.role]?.department);
+export const canSeePlatform = (meta, user) => isLeadershipUser(meta, user) || ['product', 'executive', 'operations', 'customer_service'].includes(meta.roles[user.role]?.department);
 
 export default function Platform() {
   const { version, t } = useApp();

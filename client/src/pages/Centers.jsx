@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { useApp } from '../context.jsx';
+import { isLeadershipUser, useApp } from '../context.jsx';
 import { Avatar, Empty, Modal, formatDate, timeAgo, Spinner } from '../components/ui.jsx';
 import { download, toCsv } from '../sheet.js';
 import Icon from '../components/Icon.jsx';
@@ -12,7 +12,7 @@ const overlaps = (a, b) => a.start_time < b.end_time && b.start_time < a.end_tim
 
 function useCenterAdmin() {
   const { user, meta } = useApp();
-  return meta.centerAdminRoles.includes(user.role);
+  return meta.centerAdminRoles.includes(user.role) || isLeadershipUser(meta, user);
 }
 
 const covers = (slots, day, start, end) => (slots || []).some((s) => s.day === day && s.start <= start && s.end >= end);

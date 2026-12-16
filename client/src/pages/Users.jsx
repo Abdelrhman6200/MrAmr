@@ -326,6 +326,7 @@ function UserForm({ editing, people, onClose, onSaved }) {
     manager_id: editing?.manager_id ?? null,
     password: '',
     active: editing ? editing.active : true,
+    is_admin: !!editing?.is_admin,
   }));
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }));
 
@@ -334,6 +335,7 @@ function UserForm({ editing, people, onClose, onSaved }) {
     setError('');
     const body = { ...form };
     if (editing && !body.password) delete body.password;
+    if (!editing) delete body.is_admin;
     try {
       const saved = editing ? await api.patch(`/users/${editing.id}`, body) : await api.post('/users', body);
       onSaved(saved);
@@ -394,6 +396,11 @@ function UserForm({ editing, people, onClose, onSaved }) {
         {editing && editing.id !== me.id && (
           <label className="check">
             <input type="checkbox" checked={form.active} onChange={set('active')} /> {t('users.activeLabel')}
+          </label>
+        )}
+        {editing && (
+          <label className="check">
+            <input type="checkbox" checked={form.is_admin} onChange={set('is_admin')} disabled={editing.id === me.id && editing.is_admin} /> {t('users.adminLabel')}
           </label>
         )}
         {editing && editing.id !== me.id && editing.active && <ResetLink user={editing} />}
@@ -487,7 +494,9 @@ export default function Users() {
                   <div className="row gap-sm">
                     <Avatar name={p.name} color={p.avatar_color} size={28} />
                     <div>
-                      <div>{p.name}</div>
+                      <div>
+                        {p.name} {!!p.is_admin && <span className="pill status-in_review">{t('users.admin')}</span>}
+                      </div>
                       <div className="muted sm">{p.email}</div>
                     </div>
                   </div>

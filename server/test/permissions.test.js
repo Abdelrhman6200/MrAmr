@@ -126,3 +126,45 @@ test("a deputy acting for a customer service manager gets the calls they run", a
   await ceo.call('DELETE', `/delegations/${d.body.id}`);
   assert.equal((await plat1.call('GET', '/calls/agents')).status, 403);
 });
+
+test('the Operations Manager uses calls and changes any team’s work', async () => {
+  assert.equal((await as.ops.call('GET', '/calls/agents')).status, 200);
+  const t = (await as.cs.call('POST', '/tasks', { title: 'CS-only task', assignee_id: as.cs.user.id })).body;
+  assert.equal((await as.ops.call('PATCH', `/tasks/${t.id}`, { priority: 'urgent' })).status, 200);
+});
+
+test('anyone marked admin has leadership rights, whatever their role', async () => {
+  const { po, ceo, ins1 } = as;
+  assert.equal((await po.call('GET', '/admin/audit')).status, 403);
+  // Only leadership marks someone admin.
+  assert.equal((await ins1.call('PATCH', `/users/${po.user.id}`, { is_admin: true })).status, 403);
+  const marked = await ceo.call('PATCH', `/users/${po.user.id}`, { is_admin: true });
+  assert.equal(marked.status, 200);
+  assert.equal(marked.body.is_admin, true);
+  assert.equal((await po.call('GET', '/admin/audit')).status, 200);
+  assert.equal((await po.call('GET', '/grades/assessments')).status, 200);
+  assert.equal((await po.call('GET', '/calls/agents')).status, 200);
+  const all = (await ceo.call('GET', '/tasks')).body.length;
+  assert.equal((await po.call('GET', '/tasks')).body.length, all);
+  // Nobody takes their own admin rights away.
+  assert.equal((await po.call('PATCH', `/users/${po.user.id}`, { is_admin: false })).status, 400);
+  assert.equal((await ceo.call('PATCH', `/users/${po.user.id}`, { is_admin: false })).status, 200);
+  assert.equal((await po.call('GET', '/admin/audit')).status, 403);
+});
+
+// Last: it moves the Head of Company out of the role.
+test('a Head of Company hands over the role and stays an admin', async () => {
+  const { ceo } = as;
+  const me = `/users/${ceo.user.id}`;
+  assert.equal((await ceo.call('PATCH', me, { role: 'sysops_manager' })).body.error, 'You cannot change your own role');
+  assert.equal((await ceo.call('PATCH', me, { role: 'sysops_manager', is_admin: true })).body.error, 'Add another Head of Company first');
+  const head = await ceo.call('POST', '/users', { name: 'New Head', email: 'new.head@taskflow.local', role: 'ceo', password: DEMO_PASSWORD });
+  assert.equal(head.status, 201);
+  const moved = await ceo.call('PATCH', me, { role: 'sysops_manager', is_admin: true, manager_id: head.body.id });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.body.role, 'sysops_manager');
+  assert.equal((await ceo.call('GET', '/admin/audit')).status, 200);
+  assert.equal((await ceo.call('GET', '/users?all=1')).status, 200);
+  // A Head of Company account is still the new Head's to change.
+  assert.equal((await ceo.call('PATCH', `/users/${head.body.id}`, { title: 'x' })).status, 403);
+});

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { HttpError, forbidden } from '../http.js';
-import { USER_ADMIN_ROLES } from '../meta.js';
+import { isLeadership } from '../meta.js';
 import { hasSampleData, noteStatus, removeSampleData, seed } from '../seed.js';
 
 // Everything worth keeping, in an order that respects foreign keys when restoring.
@@ -46,7 +46,7 @@ const safeJson = (s) => {
 
 export default function adminRoutes({ db }) {
   const r = Router();
-  r.use((req, _res, next) => next(USER_ADMIN_ROLES.includes(req.user.role) ? undefined : forbidden()));
+  r.use((req, _res, next) => next(isLeadership(req.user) ? undefined : forbidden()));
 
   // A consistent JSON snapshot of every table (one read-only transaction).
   r.get('/backup', async (_req, res) => {

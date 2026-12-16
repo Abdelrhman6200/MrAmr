@@ -1,7 +1,7 @@
 // Hierarchy-based access rules.
 //
-// - The Head of Company (ceo) sees and can do everything. The Operations
-//   Manager (leadership) also sees everyone's work, but changes it like any manager.
+// - Leadership — the Head of Company (ceo), the Operations Manager and anyone
+//   marked admin — sees and can change everyone's work.
 // - Everyone else sees work that involves themselves or anyone in their
 //   reporting line (direct and indirect reports), plus everything in projects
 //   they own or are a member of.
@@ -15,12 +15,12 @@
 // - A deputy acting for a manager (a delegation covering today) also has that
 //   manager's reporting line and reviews, as if it were their own.
 import { bump, readCounter } from './db.js';
-import { departmentOf, isLeadRole, isLeadership, isManagerRole, USER_ADMIN_ROLES } from './meta.js';
+import { departmentOf, isLeadRole, isLeadership, isManagerRole } from './meta.js';
 import { localDate } from './time.js';
 
 export const isCeo = (user) => user.role === 'ceo';
-// Leadership sees every team's people and work.
-const seesAll = (user) => isCeo(user) || isLeadership(user.role);
+// Leadership sees and changes every team's people and work.
+const seesAll = (user) => isCeo(user) || isLeadership(user);
 
 export function makeAccess(db) {
   // The org chart is cached in memory. Several server instances may run at once,
@@ -111,7 +111,8 @@ export function makeAccess(db) {
   // Self + everyone below in the org chart (+ the managers acted for, whose own work a deputy sees).
   const teamIds = (user) => new Set([user.id, ...reportsOf(user.id), ...covering(user.id)]);
 
-  const managesUser = (user, otherId) => isCeo(user) || reportsOf(user.id).has(otherId);
+  // Leadership manages everyone but themselves (the Head of Company, also themselves).
+  const managesUser = (user, otherId) => isCeo(user) || (isLeadership(user) && otherId !== user.id) || reportsOf(user.id).has(otherId);
 
   // Would `newManagerId` as manager of `userId` create a reporting cycle?
   const wouldCycle = (userId, newManagerId) => newManagerId === userId || ownReports(userId).has(newManagerId);
@@ -148,7 +149,7 @@ export function makeAccess(db) {
   }
 
   function canManageProject(user, project) {
-    return isCeo(user) || project.owner_id === user.id || reportsOf(user.id).has(project.owner_id);
+    return seesAll(user) || project.owner_id === user.id || reportsOf(user.id).has(project.owner_id);
   }
 
   async function managesTaskProject(user, task) {
@@ -165,7 +166,7 @@ export function makeAccess(db) {
   }
 
   async function canEditTask(user, task) {
-    if (isCeo(user)) return true;
+    if (seesAll(user)) return true;
     if ([task.assignee_id, task.reporter_id, task.reviewer_id].includes(user.id)) return true;
     const reports = reportsOf(user.id);
     if (reports.has(task.assignee_id) || reports.has(task.reporter_id)) return true;
@@ -173,7 +174,7 @@ export function makeAccess(db) {
   }
 
   async function canDeleteTask(user, task) {
-    if (isCeo(user) || task.reporter_id === user.id || reportsOf(user.id).has(task.reporter_id)) return true;
+    if (seesAll(user) || task.reporter_id === user.id || reportsOf(user.id).has(task.reporter_id)) return true;
     return managesTaskProject(user, task);
   }
 
@@ -182,21 +183,21 @@ export function makeAccess(db) {
   // Adding a reviewer to a task without one only needs edit rights.
   async function canChangeReviewer(user, task) {
     if (task.reviewer_id == null) return canEditTask(user, task);
-    if (isCeo(user) || task.reporter_id === user.id || task.reviewer_id === user.id) return true;
+    if (seesAll(user) || task.reporter_id === user.id || task.reviewer_id === user.id) return true;
     if (task.assignee_id != null && reportsOf(user.id).has(task.assignee_id)) return true;
     return managesTaskProject(user, task);
   }
 
-  // Reviewer can approve; so can anyone managing the reviewer or the CEO.
+  // Reviewer can approve; so can anyone managing the reviewer, and leadership.
   function canReviewTask(user, task) {
     if (task.reviewer_id == null) return false;
-    return isCeo(user) || task.reviewer_id === user.id || reportsOf(user.id).has(task.reviewer_id) || covering(user.id).has(task.reviewer_id);
+    return seesAll(user) || task.reviewer_id === user.id || reportsOf(user.id).has(task.reviewer_id) || covering(user.id).has(task.reviewer_id);
   }
 
   async function assignableIds(user, projectId = null) {
     const rows = chart().rows.filter((r) => r.active);
     const active = new Set(rows.map((r) => r.id));
-    if (isCeo(user)) return active;
+    if (seesAll(user)) return active;
     const ids = teamIds(user);
     for (const r of rows) if (isManagerRole(r.role)) ids.add(r.id);
     if (isLeadRole(user.role)) {
@@ -214,7 +215,7 @@ export function makeAccess(db) {
     return new Set([...ids].filter((id) => active.has(id)));
   }
 
-  const canAdminUsers = (user) => USER_ADMIN_ROLES.includes(user.role);
+  const canAdminUsers = (user) => isLeadership(user);
 
   // The people `user` can see in lists and the org chart: their own team alone.
   function visibleIds(user) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { useApp } from '../context.jsx';
+import { isLeadershipUser, useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
 import { readSpreadsheet } from '../sheet.js';
 import { Empty, Modal, Progress, Spinner, formatDate } from '../components/ui.jsx';
@@ -54,7 +54,7 @@ function mapColumns(columns, patterns) {
 const pickRows = (sheet, map) => sheet.rows.map((r) => Object.fromEntries(Object.entries(map).map(([k, c]) => [k, c ? r[c] : ''])));
 
 // Mirrors server/src/routes/platform.js: the product team and leadership.
-export const canEditPlatform = (meta, user) => meta.roles[user.role]?.department === 'product' || meta.userAdminRoles.includes(user.role);
+export const canEditPlatform = (meta, user) => meta.roles[user.role]?.department === 'product' || isLeadershipUser(meta, user);
 
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 }));
 

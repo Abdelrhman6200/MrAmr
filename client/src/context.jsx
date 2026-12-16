@@ -15,6 +15,10 @@ const browserLang = () => (navigator.language || '').toLowerCase().startsWith('a
 const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
+// Leadership: the Head of Company, the Operations Manager, and anyone marked admin
+// (server/src/meta.js isLeadership). They see and change every team's work.
+export const isLeadershipUser = (meta, user) => !!user && (!!meta?.userAdminRoles.includes(user.role) || !!user.is_admin);
+
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [meta, setMeta] = useState(null);
@@ -137,7 +141,7 @@ export function AppProvider({ children }) {
     const deptOf = (role) => meta?.roles[role]?.department;
     const isCsManager = (role) => deptOf(role) === 'customer_service' && meta?.roles[role]?.level !== 'member';
     const covering = user ? delegations.filter((d) => d.active && d.deputy_id === user.id) : [];
-    const isLeadership = user ? !!meta?.userAdminRoles.includes(user.role) : false;
+    const isLeadership = isLeadershipUser(meta, user);
     // Everyone below the user in the org chart, plus the lines of the managers
     // they act for today (the server's reportsOf): whom they manage.
     const reportIds = new Set();
@@ -166,9 +170,9 @@ export function AppProvider({ children }) {
       trackLabel: (k) => label('track', k, find(meta?.tracks, k)),
       projectStatusLabel: (k) => label('pstatus', k, find(meta?.projectStatuses, k)),
       callStatusLabel: (k) => label('callStatus', k, find(meta?.callStatuses, k)),
-      canUseCalls: user ? user.role === 'ceo' || meta?.roles[user.role]?.department === 'customer_service' || covering.some((d) => isCsManager(d.user_role)) : false,
+      canUseCalls: user ? isLeadership || meta?.roles[user.role]?.department === 'customer_service' || covering.some((d) => isCsManager(d.user_role)) : false,
       // Managing calls: CS managers and team leaders, or acting for one today.
-      canManageCalls: user ? user.role === 'ceo' || isCsManager(user.role) || covering.some((d) => isCsManager(d.user_role)) : false,
+      canManageCalls: user ? isLeadership || isCsManager(user.role) || covering.some((d) => isCsManager(d.user_role)) : false,
       delegations,
       // Managers this user is acting for today, and who is acting for this user.
       covering,

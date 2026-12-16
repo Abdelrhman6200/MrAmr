@@ -14,8 +14,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Who sees the numbers, and who changes them.
 // The same people who see the Platform page; students' phones stay with them.
-const canSee = (user) => ['product', 'executive', 'operations', 'customer_service'].includes(departmentOf(user.role));
-const canEdit = (user) => departmentOf(user.role) === 'product' || isLeadership(user.role);
+const canSee = (user) => isLeadership(user) || ['product', 'executive', 'operations', 'customer_service'].includes(departmentOf(user.role));
+const canEdit = (user) => departmentOf(user.role) === 'product' || isLeadership(user);
 
 const num = (v) => {
   if (v === '' || v == null) return null;

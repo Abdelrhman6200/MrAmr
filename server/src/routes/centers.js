@@ -6,11 +6,11 @@
 // - Instructors submit their weekly availability for open rounds.
 import { Router } from 'express';
 import { HttpError, badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
-import { CENTER_ADMIN_ROLES, WEEKDAYS } from '../meta.js';
+import { CENTER_ADMIN_ROLES, WEEKDAYS, isLeadership } from '../meta.js';
 import { nowUtc } from '../time.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-const isAdmin = (user) => CENTER_ADMIN_ROLES.includes(user.role);
+const isAdmin = (user) => CENTER_ADMIN_ROLES.includes(user.role) || isLeadership(user);
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const json = (s, fallback) => {
   try {

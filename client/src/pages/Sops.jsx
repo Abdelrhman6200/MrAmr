@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { useApp } from '../context.jsx';
+import { isLeadershipUser, useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
 import { Empty, Spinner, timeAgo, typesFor, useSops } from '../components/ui.jsx';
 import { canEditSop, sopFor } from '../sops.js';
@@ -81,7 +81,7 @@ export default function Sops() {
                 stats={stats[x.key]}
                 focused={focus === x.key}
                 onSaved={setCustom}
-                canEdit={canEditSop(meta.roles, user.role, meta.taskTypes, x.key)}
+                canEdit={isLeadershipUser(meta, user) || canEditSop(meta.roles, user.role, meta.taskTypes, x.key)}
               />
             ))}
           </div>
@@ -117,7 +117,7 @@ function RoleSops({ custom, onSaved, focus, q }) {
             onSaved={onSaved}
             mine={role === user.role}
             focused={role === focus}
-            canEdit={canEditRoleSop(meta.roles, meta.userAdminRoles, user.role, role)}
+            canEdit={isLeadershipUser(meta, user) || canEditRoleSop(meta.roles, meta.userAdminRoles, user.role, role)}
           />
         ))}
       </div>

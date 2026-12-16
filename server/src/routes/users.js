@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { createResetToken, setPassword } from '../passwords.js';
 import { hashPassword, publicUser } from '../auth.js';
 import { badRequest, forbidden, idParam, notFound, oneOf, optionalId, requiredString } from '../http.js';
-import { ROLES, departmentOf } from '../meta.js';
+import { ROLES, USER_ADMIN_ROLES, departmentOf } from '../meta.js';
 import { audit } from '../audit.js';
 
 const AVATAR_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#8b5cf6', '#64748b'];
@@ -168,10 +168,21 @@ export default function userRoutes({ db, access }) {
         if (clash) throw badRequest('A user with that email already exists');
         fields.email = email;
       }
+      // Admin: leadership rights whatever the role. Nobody takes their own away.
+      if (b.is_admin !== undefined) {
+        fields.is_admin = b.is_admin ? 1 : 0;
+        if (isSelf && !fields.is_admin && target.is_admin) throw badRequest('You cannot remove your own admin rights');
+      }
       if (b.role !== undefined) {
         fields.role = oneOf(b.role, Object.keys(ROLES), 'role');
         if (fields.role === 'ceo' && req.user.role !== 'ceo') throw forbidden('Only the Head of Company can grant that role');
-        if (isSelf && fields.role !== target.role) throw badRequest('You cannot change your own role');
+        // Your own role changes only if you stay an admin, and the company keeps a Head.
+        if (isSelf && fields.role !== target.role) {
+          if (!USER_ADMIN_ROLES.includes(fields.role) && !(fields.is_admin ?? target.is_admin)) throw badRequest('You cannot change your own role');
+          if (target.role === 'ceo' && !(await db.get("SELECT 1 FROM users WHERE role = 'ceo' AND active = 1 AND id <> ?", [target.id]))) {
+            throw badRequest('Add another Head of Company first');
+          }
+        }
       }
       if (b.manager_id !== undefined) fields.manager_id = await validateManager(optionalId(b.manager_id, 'manager_id'), target.id);
       if (b.active !== undefined) {
@@ -190,7 +201,7 @@ export default function userRoutes({ db, access }) {
       // Same path as a reset: signs them out everywhere and cancels outstanding reset links.
       if (admin && b.password !== undefined) await setPassword(tx, target.id, b.password);
       // Changes to someone's access are kept in the audit log.
-      const changed = ['email', 'role', 'manager_id', 'active'].filter((k) => k in fields && fields[k] !== target[k]);
+      const changed = ['email', 'role', 'manager_id', 'active', 'is_admin'].filter((k) => k in fields && fields[k] !== target[k]);
       if (changed.length || (admin && b.password !== undefined)) {
         await audit(tx, req.user, 'updated', 'user', target.id, {
           name: target.name,

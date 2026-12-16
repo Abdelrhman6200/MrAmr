@@ -979,7 +979,7 @@ function CallDialog({ id, agents, onClose }) {
 
 // ---------------------------------------------------------------------------
 export default function Calls() {
-  const { t, canUseCalls, user } = useApp();
+  const { t, canUseCalls, user, isUserAdmin } = useApp();
   const [listId, setListId] = useParam('list');
   const [callId, setCallId] = useParam('call');
   const [tab, setTab] = useParam('tab');
@@ -990,7 +990,7 @@ export default function Calls() {
   }, [canUseCalls]);
 
   if (!canUseCalls) return <Navigate to="/" replace />;
-  const current = tab || (user.role === 'ceo' || user.role === 'cs_head' ? 'lists' : 'queue');
+  const current = tab || (isUserAdmin || user.role === 'cs_head' ? 'lists' : 'queue');
 
   return (
     <>

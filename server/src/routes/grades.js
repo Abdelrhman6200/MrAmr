@@ -17,10 +17,10 @@ const trackFrom = (v) => Object.keys(TRACK_WORDS).find((k) => TRACK_WORDS[k].tes
 
 // Leadership and the academic team enter marks; operations, content and Customer
 // Service look them up.
-export const canGrade = (user) => isLeadership(user.role) || departmentOf(user.role) === 'academic';
+export const canGrade = (user) => isLeadership(user) || departmentOf(user.role) === 'academic';
 export const canSeeGrades = (user) => canGrade(user) || ['operations', 'content', 'customer_service'].includes(departmentOf(user.role));
 // The Head of Academic Material (and leadership) reviews the common mistakes.
-export const canReviewMistakes = (user) => user.role === 'academic_head' || isLeadership(user.role);
+export const canReviewMistakes = (user) => user.role === 'academic_head' || isLeadership(user);
 const MISTAKE_STATUSES = ['new', 'reviewed'];
 
 export default function gradeRoutes({ db }) {

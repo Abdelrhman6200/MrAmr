@@ -37,11 +37,10 @@ export const ROLES = {
   platform_member: { label: 'Platform Team Member', department: 'product', level: 'member' },
 };
 
-// Roles allowed to create/edit user accounts. They are also the company's
-// leadership: they see every team's people and work (changing it still follows
-// the reporting line, except for the Head of Company).
+// Roles allowed to create/edit user accounts. With anyone marked admin, they are
+// the company's leadership: they see and change every team's people and work.
 export const USER_ADMIN_ROLES = ['ceo', 'ops_manager'];
-export const isLeadership = (role) => USER_ADMIN_ROLES.includes(role);
+export const isLeadership = (user) => !!user && (USER_ADMIN_ROLES.includes(user.role) || !!user.is_admin);
 // A team leader: manager rights over their department's members, under its head.
 export const isLeadRole = (role) => !!ROLES[role]?.lead;
 
