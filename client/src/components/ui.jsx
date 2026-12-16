@@ -254,14 +254,14 @@ export function useTaskDialog() {
 }
 
 export function UserSelect({ users, value, onChange, placeholder, allowEmpty = true, ...rest }) {
-  const { roleLabel, t } = useApp();
+  const { jobTitle, t } = useApp();
   placeholder ??= t('common.unassigned');
   return (
     <select value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} {...rest}>
       {allowEmpty && <option value="">{placeholder}</option>}
       {users.map((u) => (
         <option key={u.id} value={u.id}>
-          {u.name} — {u.title || roleLabel(u.role)}
+          {u.name} — {jobTitle(u)}
         </option>
       ))}
     </select>

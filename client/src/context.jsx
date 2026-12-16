@@ -193,6 +193,8 @@ export function AppProvider({ children }) {
       notify,
       toast,
       roleLabel,
+      // Someone's job title; one that is just their role's (English) name shows in the reader's language.
+      jobTitle: (u) => (u?.title && u.title !== meta?.roles[u.role]?.label ? u.title : roleLabel(u?.role)),
       deptOf,
       deptLabel: (d) => label('dept', d, meta?.departments[d]?.label),
       deptColor: (d) => meta?.departments[d]?.color ?? '#64748b',

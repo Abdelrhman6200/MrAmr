@@ -31,7 +31,7 @@ function Stat({ label, value, tone, to, icon }) {
 }
 
 export default function Dashboard() {
-  const { user, version, roleLabel, isManager, t, canUseCalls, covering, coveredBy } = useApp();
+  const { user, version, roleLabel, jobTitle, isManager, t, canUseCalls, covering, coveredBy } = useApp();
   const [data, setData] = useState(null);
   const [calls, setCalls] = useState(null);
   const [pendingRound, setPendingRound] = useState(null);
@@ -61,7 +61,7 @@ export default function Dashboard() {
         <div>
           <h1>{greeting}</h1>
           <p className="muted">
-            {user.title || roleLabel(user.role)} ·{' '}
+            {jobTitle(user)} ·{' '}
             <Link className="link" to={`/sops?tab=roles&role=${user.role}`}>
               {t('roleSop.link')}
             </Link>

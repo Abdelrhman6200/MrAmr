@@ -410,7 +410,7 @@ function UserForm({ editing, people, onClose, onSaved }) {
 }
 
 export default function Users() {
-  const { isUserAdmin, refresh, version, roleLabel, deptOf, userById, notify, user: me, t, meta } = useApp();
+  const { isUserAdmin, refresh, version, roleLabel, jobTitle, deptOf, userById, notify, user: me, t, meta } = useApp();
   const [people, setPeople] = useState([]);
   const [sample, setSample] = useState(!!meta.sampleData);
   const [sampleBusy, setSampleBusy] = useState(false);
@@ -501,7 +501,7 @@ export default function Users() {
                     </div>
                   </div>
                 </td>
-                <td>{p.title || roleLabel(p.role)}</td>
+                <td>{jobTitle(p)}</td>
                 <td>
                   <DeptTag department={deptOf(p.role)} />
                 </td>

@@ -152,6 +152,16 @@ test('anyone marked admin has leadership rights, whatever their role', async () 
   assert.equal((await po.call('GET', '/admin/audit')).status, 403);
 });
 
+test('new accounts start in the language of the admin who adds them; no default title is stored', async () => {
+  const { ops } = as;
+  await ops.call('PATCH', `/users/${ops.user.id}`, { language: 'ar' });
+  const made = await ops.call('POST', '/users', { name: 'Arabic Agent', email: 'ar.agent@taskflow.local', role: 'cs_member', password: DEMO_PASSWORD });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.language, 'ar');
+  assert.equal(made.body.title, null);
+  await ops.call('PATCH', `/users/${ops.user.id}`, { language: 'en' });
+});
+
 // Last: it moves the Head of Company out of the role.
 test('a Head of Company hands over the role and stays an admin', async () => {
   const { ceo } = as;

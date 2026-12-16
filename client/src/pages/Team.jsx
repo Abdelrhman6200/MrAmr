@@ -7,7 +7,7 @@ import Cover from './Cover.jsx';
 import { Shifts, TeamLeave } from './Leave.jsx';
 
 function Node({ user, childrenOf, depth = 0 }) {
-  const { roleLabel, deptOf, user: me, t, seesWorkOf } = useApp();
+  const { jobTitle, deptOf, user: me, t, seesWorkOf } = useApp();
   const kids = childrenOf.get(user.id) || [];
   const [open, setOpen] = useState(depth < 2);
   return (
@@ -25,7 +25,7 @@ function Node({ user, childrenOf, depth = 0 }) {
           <div className="org-name">
             {user.name} {user.id === me.id && <span className="muted sm">{t('common.you')}</span>}
           </div>
-          <div className="muted sm">{user.title || roleLabel(user.role)}</div>
+          <div className="muted sm">{jobTitle(user)}</div>
         </div>
         <DeptTag department={deptOf(user.role)} />
         {kids.length > 0 && <span className="muted sm">{t('team.reports', { n: kids.length })}</span>}
@@ -47,7 +47,7 @@ function Node({ user, childrenOf, depth = 0 }) {
 }
 
 export default function Team() {
-  const { users, meta, deptOf, t, deptLabel, roleLabel, seesWorkOf } = useApp();
+  const { users, meta, deptOf, t, deptLabel, jobTitle, seesWorkOf } = useApp();
   const [params, setParams] = useSearchParams();
   const mode = params.get('tab') || 'chart';
   const setMode = (tab) => setParams(tab === 'chart' ? {} : { tab });
@@ -112,7 +112,7 @@ export default function Team() {
                       <Avatar name={u.name} color={u.avatar_color} size={28} />
                       <div>
                         <div>{u.name}</div>
-                        <div className="muted sm">{u.title || roleLabel(u.role)}</div>
+                        <div className="muted sm">{jobTitle(u)}</div>
                       </div>
                     </>
                   );

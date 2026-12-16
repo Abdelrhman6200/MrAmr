@@ -10,7 +10,7 @@ import Icon from '../components/Icon.jsx';
 
 export default function ProjectDetail() {
   const { id } = useParams();
-  const { version, refresh, roleLabel, notify, t, projectStatusLabel } = useApp();
+  const { version, refresh, jobTitle, notify, t, projectStatusLabel } = useApp();
   const { create } = useTaskDialog();
   const navigate = useNavigate();
   const [project, setProject] = useState(null);
@@ -93,7 +93,7 @@ export default function ProjectDetail() {
         </div>
         <div className="avatars">
           {project.members.map((m) => (
-            <Avatar key={m.id} name={m.name} color={m.avatar_color} size={28} title={`${m.name} — ${m.title || roleLabel(m.role)}`} />
+            <Avatar key={m.id} name={m.name} color={m.avatar_color} size={28} title={`${m.name} — ${jobTitle(m)}`} />
           ))}
         </div>
       </div>

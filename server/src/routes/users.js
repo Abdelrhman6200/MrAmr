@@ -7,8 +7,11 @@ import { ROLES, USER_ADMIN_ROLES, departmentOf } from '../meta.js';
 import { audit } from '../audit.js';
 
 const AVATAR_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#8b5cf6', '#64748b'];
+// New accounts start in the language of whoever adds them (staff are added by
+// an admin working in Arabic, so they open in Arabic); each person can switch.
 const INSERT_USER =
-  'INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id';
+  'INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color, language) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id';
+const languageOf = (user) => (user.language === 'ar' ? 'ar' : 'en');
 
 export default function userRoutes({ db, access }) {
   const RESET_LINK_HOURS = 72;
@@ -70,7 +73,8 @@ export default function userRoutes({ db, access }) {
     if (await db.get('SELECT 1 FROM users WHERE email = ?', [email])) throw badRequest('A user with that email already exists');
     const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
     const user = await db.tx(async (tx) => {
-      const { id } = await tx.get(INSERT_USER, [name, email, hashPassword(b.password), role, b.title?.trim() || ROLES[role].label, managerId, color]);
+      // No title: the role's name shows, in each reader's language.
+      const { id } = await tx.get(INSERT_USER, [name, email, hashPassword(b.password), role, b.title?.trim() || null, managerId, color, languageOf(req.user)]);
       await audit(tx, req.user, 'created', 'user', id, { name, email, role, manager_id: managerId });
       await access.invalidate(tx);
       return byId(id, tx);
@@ -115,7 +119,7 @@ export default function userRoutes({ db, access }) {
           const password = supplied ? row.password : crypto.randomBytes(9).toString('base64url').slice(0, 12);
           const color = AVATAR_COLORS[i % AVATAR_COLORS.length];
           const title = String(row.title ?? '').trim().slice(0, 120) || null;
-          await tx.run(INSERT_USER, [base.name.slice(0, 120), email, hashPassword(password), role, title, managerId, color]);
+          await tx.run(INSERT_USER, [base.name.slice(0, 120), email, hashPassword(password), role, title, managerId, color, languageOf(req.user)]);
           out.push({ ...base, status: 'created', role, password: supplied ? undefined : password });
         } catch (err) {
           if (!err.status) throw err;

@@ -148,7 +148,7 @@ function Notifications() {
 }
 
 export default function Layout({ children }) {
-  const { user, meta, logout, roleLabel, isUserAdmin, canUseCalls, toast, t } = useApp();
+  const { user, meta, logout, jobTitle, isUserAdmin, canUseCalls, toast, t } = useApp();
   const { current, create } = useTaskDialog();
   const [menu, setMenu] = useState(false);
   const location = useLocation();
@@ -196,7 +196,7 @@ export default function Layout({ children }) {
             <Avatar name={user.name} color={user.avatar_color} size={32} />
             <div className="grow">
               <div className="me-name">{user.name}</div>
-              <div className="me-role">{user.title || roleLabel(user.role)}</div>
+              <div className="me-role">{jobTitle(user)}</div>
             </div>
           </NavLink>
           <button className="icon-btn sign-out" onClick={logout} title={t('nav.signOut')} aria-label={t('nav.signOut')}>
