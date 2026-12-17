@@ -10,7 +10,7 @@
 const NOW = "to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')";
 
 // Bump when the schema below changes; startup re-applies it once.
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -470,6 +470,23 @@ CREATE INDEX IF NOT EXISTS idx_mistakes_assessment ON mistakes(assessment_id);
 -- Added in schema 13: an admin keeps leadership rights in any role (e.g. the
 -- Systems Operations Lead who runs the app).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin INTEGER NOT NULL DEFAULT 0;
+
+-- Added in schema 14: who used the app. last_seen_at is when someone last used it
+-- (not just left it open); usage_log has their sign-ins, the pages they opened
+-- and the changes they made. Leadership reads it on the Activity page.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TEXT;
+CREATE TABLE IF NOT EXISTS usage_log (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  entity_id INTEGER,
+  status INTEGER,
+  device TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ${NOW}
+);
+CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_log(user_id, created_at);
 `;
 
 // Turns `?` placeholders into $1, $2 … (ignoring any inside quoted strings).

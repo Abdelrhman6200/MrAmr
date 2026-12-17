@@ -20,6 +20,8 @@ import recurringRoutes from './routes/recurring.js';
 import gradeRoutes from './routes/grades.js';
 import { leaveRoutes, shiftRoutes } from './routes/people.js';
 import platformRoutes from './routes/platform.js';
+import usageRoutes from './routes/usage.js';
+import { trackChanges } from './usage.js';
 import { cors, securityHeaders } from './security.js';
 import { createMailer, emailDispatcher } from './mail.js';
 import { background } from './background.js';
@@ -128,6 +130,8 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
     }
     next();
   });
+  api.use(trackChanges(db));
+  api.use('/usage', usageRoutes(ctx));
   api.use('/users', userRoutes(ctx));
   api.use('/projects', projectRoutes(ctx));
   api.use('/tasks', taskRoutes(ctx));

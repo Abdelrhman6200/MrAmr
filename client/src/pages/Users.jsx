@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useApp } from '../context.jsx';
-import { Avatar, DeptTag, Modal, UserSelect } from '../components/ui.jsx';
+import { Avatar, DeptTag, Modal, UserSelect, formatDateTime, timeAgo } from '../components/ui.jsx';
 import { DICTS } from '../i18n.js';
 import { download, readSpreadsheet, toCsv } from '../sheet.js';
 import Icon from '../components/Icon.jsx';
@@ -434,9 +434,18 @@ export default function Users() {
   const [editing, setEditing] = useState(undefined);
   const [importing, setImporting] = useState(false);
   const [q, setQ] = useState('');
+  // When each person was last seen using TaskFlow (from the Activity tracking).
+  const [seen, setSeen] = useState({});
 
   useEffect(() => {
     if (isUserAdmin) api.get('/users', { all: '1' }).then(setPeople);
+  }, [version, isUserAdmin]);
+  useEffect(() => {
+    if (isUserAdmin)
+      api
+        .get('/admin/usage/people', { days: 30 })
+        .then((r) => setSeen(Object.fromEntries(r.people.map((p) => [p.id, p.last_seen_at]))))
+        .catch(() => {});
   }, [version, isUserAdmin]);
 
   if (!isUserAdmin) return <Navigate to="/" replace />;
@@ -484,6 +493,7 @@ export default function Users() {
               <th>{t('users.department')}</th>
               <th>{t('users.reportsTo')}</th>
               <th>{t('users.status')}</th>
+              <th>{t('users.lastActive')}</th>
               <th />
             </tr>
           </thead>
@@ -507,6 +517,15 @@ export default function Users() {
                 </td>
                 <td>{p.manager_id ? userById(p.manager_id)?.name || people.find((x) => x.id === p.manager_id)?.name : <span className="muted">—</span>}</td>
                 <td>{p.active ? <span className="pill status-done">{t('users.active')}</span> : <span className="pill status-todo">{t('users.inactive')}</span>}</td>
+                <td className="nowrap">
+                  {seen[p.id] ? (
+                    <Link className="link" to={`/activity?tab=feed&user=${p.id}`} title={formatDateTime(seen[p.id])}>
+                      {timeAgo(seen[p.id])}
+                    </Link>
+                  ) : (
+                    <span className="muted">{t('activity.notSeen')}</span>
+                  )}
+                </td>
                 <td>
                   {(p.role !== 'ceo' || me.role === 'ceo') && (
                     <button className="link" onClick={() => setEditing(p)}>

@@ -20,6 +20,7 @@ import Platform from './pages/Platform.jsx';
 import Recurring from './pages/Recurring.jsx';
 import Grades from './pages/Grades.jsx';
 import Audit from './pages/Audit.jsx';
+import Activity from './pages/Activity.jsx';
 import Calls from './pages/Calls.jsx';
 import Centers from './pages/Centers.jsx';
 import { Spinner } from './components/ui.jsx';
@@ -63,6 +64,7 @@ function Routed() {
         <Route path="/recurring" element={<Recurring />} />
         <Route path="/grades" element={<Only when={canSeeGrades(meta, user)}><Grades /></Only>} />
         <Route path="/audit" element={<Only when={isUserAdmin}><Audit /></Only>} />
+        <Route path="/activity" element={<Only when={isUserAdmin}><Activity /></Only>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

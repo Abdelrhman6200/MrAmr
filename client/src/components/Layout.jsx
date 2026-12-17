@@ -156,9 +156,23 @@ export default function Layout({ children }) {
   // Browser tab: "Tasks · TaskFlow".
   useEffect(() => {
     const section = location.pathname.split('/')[1];
-    const item = [...NAV, { to: '/users', key: 'nav.users' }, { to: '/settings', key: 'settings.title' }].find((n) => n.to === `/${section}`);
+    const item = [...NAV, { to: '/users', key: 'nav.users' }, { to: '/activity', key: 'activity.title' }, { to: '/audit', key: 'audit.title' }, { to: '/settings', key: 'settings.title' }].find((n) => n.to === `/${section}`);
     document.title = item ? `${t(item.key)} · TaskFlow` : 'TaskFlow';
   }, [location.pathname, t]);
+  // Tell the server which page was opened (the path and tab only, never ids or search
+  // text) so the Activity page can show it. It waits a moment so a page that redirects
+  // straight away (after signing in, or one the person may not open) is not counted.
+  // Failures are ignored: this must never get in the way.
+  const lastView = useRef('');
+  useEffect(() => {
+    const path = location.pathname + location.search;
+    if (path === lastView.current) return undefined;
+    const timer = setTimeout(() => {
+      lastView.current = path;
+      api.post('/usage/view', { path }).catch(() => {});
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [location.pathname, location.search]);
 
   return (
     <div className={`shell ${menu ? 'menu-open' : ''}`}>
@@ -183,6 +197,10 @@ export default function Layout({ children }) {
               <NavLink to="/users" className="nav-link">
                 <Icon name="users" />
                 {t('nav.users')}
+              </NavLink>
+              <NavLink to="/activity" className="nav-link">
+                <Icon name="reports" />
+                {t('activity.title')}
               </NavLink>
               <NavLink to="/audit" className="nav-link">
                 <Icon name="note" />

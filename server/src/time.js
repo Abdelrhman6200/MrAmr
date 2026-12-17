@@ -55,6 +55,22 @@ export function localNowMinute() {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
+// The UTC timestamp at which local day `date` ('YYYY-MM-DD') starts.
+export function localDayStartUtc(date) {
+  const guess = Date.parse(`${date}T00:00:00Z`);
+  const offset = (ms) => {
+    const p = localParts(ms);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
+  };
+  return utc(guess - offset(guess - offset(guess)));
+}
+
+// A stored UTC timestamp as local { date, time } in the app's time zone.
+export function localStamp(utcText) {
+  const p = localParts(Date.parse(`${String(utcText).replace(' ', 'T')}Z`));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}` };
+}
+
 // The UTC timestamp of local midnight today, for "since the start of today" queries.
 export function localTodayStartUtc() {
   const now = Date.now();

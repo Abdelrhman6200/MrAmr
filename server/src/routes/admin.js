@@ -1,7 +1,10 @@
 import { Router } from 'express';
-import { HttpError, forbidden } from '../http.js';
-import { isLeadership } from '../meta.js';
+import { HttpError, forbidden, optionalId } from '../http.js';
+import { departmentOf, isLeadership } from '../meta.js';
 import { hasSampleData, noteStatus, removeSampleData, seed } from '../seed.js';
+import { DAY, localDayStartUtc, localStamp, utcAgo } from '../time.js';
+import { describeEvent } from '../../../client/src/usageLabels.js';
+import { requireKind } from '../usage.js';
 
 // Everything worth keeping, in an order that respects foreign keys when restoring.
 const BACKUP_TABLES = [
@@ -31,6 +34,7 @@ const BACKUP_TABLES = [
   'leave_requests',
   'shifts',
   'audit_log',
+  'usage_log',
   'platform_stats',
   'platform_progress',
 ];
@@ -70,6 +74,66 @@ export default function adminRoutes({ db }) {
       [before, before],
     );
     res.json(rows.map((r) => ({ ...r, detail: safeJson(r.detail) })));
+  });
+
+  // ---- usage: who signed in, what they opened and changed -----------------------
+  // The events matching ?user_id, ?kind, ?from and ?to (local dates), newest first.
+  const eventFilter = (q) => {
+    const where = [];
+    const params = [];
+    const userId = optionalId(q.user_id, 'user_id');
+    if (userId) (where.push('l.user_id = ?'), params.push(userId));
+    if (q.kind) (where.push('l.kind = ?'), params.push(requireKind(q.kind)));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(q.from || '')) (where.push('l.created_at >= ?'), params.push(localDayStartUtc(q.from)));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(q.to || '')) (where.push('l.created_at < ?'), params.push(localDayStartUtc(new Date(Date.parse(`${q.to}T00:00:00Z`) + DAY).toISOString().slice(0, 10))));
+    return { where, params };
+  };
+  const EVENTS = `SELECT l.id, l.user_id, u.name AS user_name, l.kind, l.label, l.entity_id, l.status, l.device, l.created_at
+    FROM usage_log l LEFT JOIN users u ON u.id = l.user_id`;
+
+  // Everyone's last activity and what they did in the last ?days (default 30).
+  r.get('/usage/people', async (req, res) => {
+    const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+    const people = await db.all(
+      `SELECT u.id, u.name, u.role, u.title, u.avatar_color, u.created_at, u.last_seen_at,
+         COUNT(l.id) FILTER (WHERE l.kind = 'sign_in')::int AS sign_ins,
+         COUNT(l.id) FILTER (WHERE l.kind = 'sign_in_failed')::int AS failed_sign_ins,
+         COUNT(l.id) FILTER (WHERE l.kind = 'view')::int AS views,
+         COUNT(l.id) FILTER (WHERE l.kind = 'action')::int AS actions,
+         MAX(l.created_at) FILTER (WHERE l.kind = 'sign_in') AS last_sign_in
+       FROM users u LEFT JOIN usage_log l ON l.user_id = u.id AND l.created_at >= ?
+       WHERE u.active = 1 GROUP BY u.id ORDER BY u.name`,
+      [utcAgo(days * DAY)],
+    );
+    const { since } = await db.get('SELECT MIN(created_at) AS since FROM usage_log');
+    res.json({ days, since, people: people.map((p) => ({ ...p, department: departmentOf(p.role) })) });
+  });
+
+  r.get('/usage/events', async (req, res) => {
+    const before = Number(req.query.before) || null;
+    const { where, params } = eventFilter(req.query);
+    if (before) (where.push('l.id < ?'), params.push(before));
+    const rows = await db.all(`${EVENTS} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY l.id DESC LIMIT 100`, params);
+    res.json(rows);
+  });
+
+  // The same events as a spreadsheet (up to 20,000 rows), in the app's local time.
+  r.get('/usage/export', async (req, res) => {
+    const { where, params } = eventFilter(req.query);
+    const rows = await db.all(`${EVENTS} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY l.id DESC LIMIT 20000`, params);
+    const cell = (v) => {
+      const s = String(v ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+    };
+    const lines = [['Date', 'Time', 'Person', 'What', 'Device', 'Result'].join(',')];
+    for (const e of rows) {
+      const { date, time } = localStamp(e.created_at);
+      lines.push([date, time, e.user_name || '', describeEvent(e, 'en'), e.device, e.status ?? ''].map(cell).join(','));
+    }
+    res.setHeader('content-type', 'text/csv; charset=utf-8');
+    res.setHeader('content-disposition', `attachment; filename="taskflow-activity-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(`\uFEFF${lines.join('\r\n')}\r\n`);
   });
 
   // Sample team, projects, tasks, calls and centers for trying the app out.

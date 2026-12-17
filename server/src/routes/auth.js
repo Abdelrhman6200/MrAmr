@@ -8,6 +8,8 @@ import { translate } from '../../../client/src/i18n.js';
 import { createResetToken, findResetToken, setPassword } from '../passwords.js';
 import { bump } from '../db.js';
 import { autoLoadSample } from '../seed.js';
+import { deviceOf, record } from '../usage.js';
+import { nowUtc } from '../time.js';
 
 const RESET_HOURS = 1;
 // Checked when an email has no account, so a wrong email takes as long as a wrong password.
@@ -31,11 +33,16 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
     }
     const user = email ? await byEmail(email) : null;
     const passwordOk = verifyPassword(String(password || ''), user ? user.password_hash : DECOY_HASH);
+    const device = deviceOf(req.get('user-agent'));
     if (!user || !user.active || !passwordOk) {
       await limiter.fail(req.ip, email);
+      // Only attempts on a real account are kept (not whatever was typed).
+      if (user) await record(db, { userId: user.id, kind: 'sign_in_failed', label: user.active ? 'wrong password' : 'inactive account', device });
       throw new HttpError(401, 'Invalid email or password');
     }
     await limiter.succeed(req.ip, email);
+    await db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', [nowUtc(), user.id]);
+    await record(db, { userId: user.id, kind: 'sign_in', device });
     res.json({ token: signToken(user, secret), user: publicUser(user) });
   });
 
@@ -108,6 +115,8 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
     if (typeof password !== 'string' || password.length < 8) throw badRequest('New password must be at least 8 characters');
     await setPassword(db, reset.user_id, password);
     const user = await byId(reset.user_id);
+    await db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', [nowUtc(), user.id]);
+    await record(db, { userId: user.id, kind: 'sign_in', label: 'password reset', device: deviceOf(req.get('user-agent')) });
     res.json({ token: signToken(user, secret), user: publicUser(user) });
   });
 

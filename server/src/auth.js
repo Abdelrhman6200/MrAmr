@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { HttpError } from './http.js';
+import { isBackgroundPoll, touchLastSeen } from './usage.js';
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7;
 
@@ -56,6 +57,7 @@ export function requireAuth(db, secret) {
       const { org_version, ...user } = row;
       req.user = user;
       req.orgVersion = Number(org_version ?? 0);
+      if (!isBackgroundPoll(req)) await touchLastSeen(db, user);
       next();
     } catch (err) {
       next(err);
@@ -65,6 +67,7 @@ export function requireAuth(db, secret) {
 
 export function publicUser(u) {
   if (!u) return null;
-  const { password_hash, session_version, ...rest } = u;
+  // last_seen_at is for leadership's Activity page, not for everyone's people lists.
+  const { password_hash, session_version, last_seen_at, ...rest } = u;
   return { ...rest, active: !!rest.active, is_admin: !!rest.is_admin, email_notifications: rest.email_notifications !== 0 };
 }
