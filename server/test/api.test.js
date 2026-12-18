@@ -249,7 +249,9 @@ test('task filters: due-date presets and a custom range', async () => {
 
   // A custom range, with either end open.
   const range = await titles(`due=custom&from=${add(start, 7)}&to=${add(start, 13)}`);
-  assert.deepEqual([made.nextWeekStart, made.nextWeekEnd].sort(), range.sort());
+  // (On the last day of the week, "tomorrow" is also the first day of next week, so only check what must and must not be in it.)
+  assert.ok(range.includes(made.nextWeekStart) && range.includes(made.nextWeekEnd));
+  assert.ok(!range.includes(made.thisWeekEnd) && !range.includes(made.farAway));
   assert.ok((await titles(`from=${add(today, 60)}`)).includes(made.farAway));
   assert.ok(!(await titles(`to=${add(today, 60)}`)).includes(made.farAway));
   assert.equal((await api('ceo', 'GET', '/tasks?from=soon')).status, 400);

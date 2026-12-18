@@ -154,8 +154,18 @@ export default function userRoutes({ db, access }) {
     const isSelf = target.id === req.user.id;
     const admin = access.canAdminUsers(req.user);
     if (!admin && !isSelf) throw forbidden();
-    if (target.role === 'ceo' && req.user.role !== 'ceo') throw forbidden('Only the Head of Company can edit that account');
+    // The operator key may rename, move or deactivate a Head-of-Company account (a duplicate,
+    // say), but its email, role, rights and password stay with the Head of Company.
+    const operatorOnCeo = !!req.user.operator && target.role === 'ceo';
+    if (target.role === 'ceo' && req.user.role !== 'ceo' && !operatorOnCeo) throw forbidden('Only the Head of Company can edit that account');
     const b = req.body || {};
+    if (operatorOnCeo) {
+      const sealed = ['email', 'role', 'is_admin', 'password'].filter((k) => b[k] !== undefined);
+      if (sealed.length) throw forbidden(`The operator key cannot change a Head of Company's ${sealed.join(', ')}`);
+      if (b.active !== undefined && !b.active && target.active && !(await db.get("SELECT 1 FROM users WHERE role = 'ceo' AND active = 1 AND id <> ?", [target.id]))) {
+        throw badRequest('Add another Head of Company first');
+      }
+    }
     const fields = {};
     if (b.name !== undefined) fields.name = requiredString(b.name, 'name', 120);
     if (b.title !== undefined) fields.title = String(b.title || '').trim();

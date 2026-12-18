@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { HttpError } from './http.js';
 import { isBackgroundPoll, touchLastSeen } from './usage.js';
+import { OPERATOR, OPERATOR_HEADER, isOperatorKey, operatorMayCall } from './operator.js';
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7;
 
@@ -53,7 +54,15 @@ export function requireAuth(db, secret) {
         (await db.get("SELECT u.*, (SELECT value FROM app_state WHERE key = 'org') AS org_version FROM users u WHERE u.id = ? AND u.active = 1", [
           data.sub,
         ]));
-      if (!row || (data.v ?? 0) !== (row.session_version ?? 0)) return next(new HttpError(401, 'Not authenticated'));
+      if (!row || (data.v ?? 0) !== (row.session_version ?? 0)) {
+        // No valid session: the operator key (when the deployment has one) may stand in for it.
+        const operatorKey = req.get(OPERATOR_HEADER);
+        if (operatorKey === undefined || !isOperatorKey(operatorKey)) return next(new HttpError(401, 'Not authenticated'));
+        if (!operatorMayCall(req)) return next(new HttpError(403, 'The operator key can only manage people and read activity'));
+        req.user = OPERATOR;
+        req.orgVersion = Number((await db.get("SELECT value FROM app_state WHERE key = 'org'"))?.value ?? 0);
+        return next();
+      }
       const { org_version, ...user } = row;
       req.user = user;
       req.orgVersion = Number(org_version ?? 0);

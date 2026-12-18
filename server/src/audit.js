@@ -6,5 +6,6 @@ export const audit = (q, user, action, entity, entityId = null, detail = {}) =>
     action,
     entity,
     entityId,
-    typeof detail === 'string' ? detail : JSON.stringify(detail),
+    // Changes made with the operator key have no user row; the log marks them (see /admin/audit).
+    typeof detail === 'string' ? detail : JSON.stringify(user?.operator ? { ...detail, via: 'operator key' } : detail),
   ]);

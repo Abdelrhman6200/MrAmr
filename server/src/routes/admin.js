@@ -5,6 +5,7 @@ import { hasSampleData, noteStatus, removeSampleData, seed } from '../seed.js';
 import { DAY, localDayStartUtc, localStamp, utcAgo } from '../time.js';
 import { describeEvent } from '../../../client/src/usageLabels.js';
 import { requireKind } from '../usage.js';
+import { OPERATOR_DEVICE, OPERATOR_NAME } from '../operator.js';
 
 // Everything worth keeping, in an order that respects foreign keys when restoring.
 const BACKUP_TABLES = [
@@ -69,7 +70,8 @@ export default function adminRoutes({ db }) {
   r.get('/audit', async (req, res) => {
     const before = Number(req.query.before) || null;
     const rows = await db.all(
-      `SELECT a.*, u.name AS user_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+      `SELECT a.*, COALESCE(u.name, CASE WHEN a.user_id IS NULL AND a.detail LIKE '%"via":"operator key"%' THEN '${OPERATOR_NAME}' END) AS user_name
+       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
        WHERE (?::int IS NULL OR a.id < ?) ORDER BY a.id DESC LIMIT 100`,
       [before, before],
     );
@@ -88,7 +90,7 @@ export default function adminRoutes({ db }) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(q.to || '')) (where.push('l.created_at < ?'), params.push(localDayStartUtc(new Date(Date.parse(`${q.to}T00:00:00Z`) + DAY).toISOString().slice(0, 10))));
     return { where, params };
   };
-  const EVENTS = `SELECT l.id, l.user_id, u.name AS user_name, l.kind, l.label, l.entity_id, l.status, l.device, l.created_at
+  const EVENTS = `SELECT l.id, l.user_id, COALESCE(u.name, CASE WHEN l.device = '${OPERATOR_DEVICE}' THEN '${OPERATOR_NAME}' END) AS user_name, l.kind, l.label, l.entity_id, l.status, l.device, l.created_at
     FROM usage_log l LEFT JOIN users u ON u.id = l.user_id`;
 
   // Everyone's last activity and what they did in the last ?days (default 30).

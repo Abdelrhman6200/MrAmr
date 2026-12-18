@@ -2,6 +2,7 @@
 // changes they made. Leadership reads it on the Activity page (routes/admin.js).
 // Reading data is not logged (only its pages), and nothing typed is stored.
 import { badRequest } from './http.js';
+import { OPERATOR_DEVICE } from './operator.js';
 import { background } from './background.js';
 import { DAY, nowUtc, utcAgo } from './time.js';
 
@@ -87,7 +88,7 @@ export function trackChanges(db) {
       const label = routeLabel(req);
       if (label.startsWith('POST /usage/')) return end.apply(this, args);
       if (Math.random() < 0.01) background('Pruning the usage log', () => db.run('DELETE FROM usage_log WHERE created_at < ?', [utcAgo(KEEP_DAYS * DAY)]));
-      record(db, { userId: req.user.id, kind: 'action', label, entityId: entityOf(req), status: res.statusCode, device: deviceOf(req.get('user-agent')) }).finally(() => end.apply(this, args));
+      record(db, { userId: req.user.id, kind: 'action', label, entityId: entityOf(req), status: res.statusCode, device: req.user.operator ? OPERATOR_DEVICE : deviceOf(req.get('user-agent')) }).finally(() => end.apply(this, args));
       return this;
     };
     next();
