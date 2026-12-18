@@ -175,6 +175,12 @@ test('a Head of Company hands over the role and stays an admin', async () => {
   assert.equal(moved.body.role, 'sysops_manager');
   assert.equal((await ceo.call('GET', '/admin/audit')).status, 200);
   assert.equal((await ceo.call('GET', '/users?all=1')).status, 200);
-  // A Head of Company account is still the new Head's to change.
-  assert.equal((await ceo.call('PATCH', `/users/${head.body.id}`, { title: 'x' })).status, 403);
+  // An admin may rename or retitle a Head of Company account, but its credentials, role and
+  // the company's only Head are still the Head of Company's.
+  const hp = `/users/${head.body.id}`;
+  assert.equal((await ceo.call('PATCH', hp, { title: 'Head of Company' })).status, 200);
+  assert.equal((await ceo.call('PATCH', hp, { email: 'x@taskflow.local' })).status, 403);
+  assert.equal((await ceo.call('PATCH', hp, { password: 'a-new-password' })).status, 403);
+  assert.equal((await ceo.call('PATCH', hp, { role: 'assistant' })).status, 403);
+  assert.equal((await ceo.call('PATCH', hp, { active: false })).body.error, 'Add another Head of Company first');
 });

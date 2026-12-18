@@ -137,3 +137,30 @@ test('without the key, nothing about Head-of-Company accounts changed for admins
   const r = await call(admin, 'PATCH', `/users/${head.id}`, { active: false });
   assert.equal(r.status, 403);
 });
+
+test('an admin account can remove a spare Head of Company, within the same limits', async () => {
+  const make = async (name, email, role, extra = {}) => (await call(ceo, 'POST', '/users', { name, email, password: DEMO_PASSWORD, role, ...extra })).body;
+  const adminUser = await make('Admin Person', 'admin.person@example.com', 'sysops_manager');
+  assert.equal((await call(ceo, 'PATCH', `/users/${adminUser.id}`, { is_admin: true })).status, 200);
+  const admin = await signIn('admin.person@example.com');
+  const headId = (await call(ceo, 'GET', '/auth/me')).body.user.id;
+
+  const spare = await make('Spare Head', 'spare.head@example.com', 'ceo');
+  const staff = await make('Under Spare', 'under.spare@example.com', 'assistant', { manager_id: spare.id });
+  const path = `/users/${spare.id}`;
+
+  for (const field of [{ email: 'x@example.com' }, { password: 'another-long-password' }, { role: 'assistant' }, { is_admin: true }, { manager_id: headId }]) {
+    assert.equal((await call(admin, 'PATCH', path, field)).status, 403, `${Object.keys(field)[0]} stays with the Head of Company`);
+  }
+  assert.equal((await call(admin, 'PATCH', path, { language: 'ar', title: 'Spare' })).status, 200);
+  const blocked = await call(admin, 'PATCH', path, { active: false });
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.body.error, /Move the people who report/);
+
+  assert.equal((await call(admin, 'PATCH', `/users/${staff.id}`, { manager_id: headId })).status, 200);
+  const off = await call(admin, 'PATCH', path, { active: false });
+  assert.equal(off.status, 200);
+  assert.equal(off.body.active, false);
+  assert.equal((await call(admin, 'PATCH', path, { active: true })).status, 403, 'only a Head of Company brings it back');
+  assert.equal((await call(ceo, 'PATCH', path, { active: true })).status, 200);
+});

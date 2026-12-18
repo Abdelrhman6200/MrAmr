@@ -154,16 +154,20 @@ export default function userRoutes({ db, access }) {
     const isSelf = target.id === req.user.id;
     const admin = access.canAdminUsers(req.user);
     if (!admin && !isSelf) throw forbidden();
-    // The operator key may rename, move or deactivate a Head-of-Company account (a duplicate,
-    // say), but its email, role, rights and password stay with the Head of Company.
-    const operatorOnCeo = !!req.user.operator && target.role === 'ceo';
-    if (target.role === 'ceo' && req.user.role !== 'ceo' && !operatorOnCeo) throw forbidden('Only the Head of Company can edit that account');
+    // A Head-of-Company account is edited by a Head of Company. The exception is an admin (or the
+    // operator key): they may rename it, set its title, language or phone, or deactivate it (a
+    // duplicate, say) while another Head of Company remains and nobody reports to it. Its email,
+    // role, rights, password and manager stay with the Head of Company.
+    const limitedCeoEdit = target.role === 'ceo' && req.user.role !== 'ceo' && (!!req.user.operator || !!req.user.is_admin);
+    if (target.role === 'ceo' && req.user.role !== 'ceo' && !limitedCeoEdit) throw forbidden('Only the Head of Company can edit that account');
     const b = req.body || {};
-    if (operatorOnCeo) {
-      const sealed = ['email', 'role', 'is_admin', 'password'].filter((k) => b[k] !== undefined);
-      if (sealed.length) throw forbidden(`The operator key cannot change a Head of Company's ${sealed.join(', ')}`);
-      if (b.active !== undefined && !b.active && target.active && !(await db.get("SELECT 1 FROM users WHERE role = 'ceo' AND active = 1 AND id <> ?", [target.id]))) {
-        throw badRequest('Add another Head of Company first');
+    if (limitedCeoEdit) {
+      const sealed = ['email', 'role', 'is_admin', 'password', 'manager_id'].filter((k) => b[k] !== undefined);
+      if (sealed.length) throw forbidden(`Only the Head of Company can change a Head of Company's ${sealed.join(', ')}`);
+      if (b.active && !target.active) throw forbidden('Only the Head of Company can reactivate that account');
+      if (b.active !== undefined && !b.active && target.active) {
+        if (!(await db.get("SELECT 1 FROM users WHERE role = 'ceo' AND active = 1 AND id <> ?", [target.id]))) throw badRequest('Add another Head of Company first');
+        if (await db.get('SELECT 1 FROM users WHERE manager_id = ? AND active = 1', [target.id])) throw badRequest('Move the people who report to that account first');
       }
     }
     const fields = {};
