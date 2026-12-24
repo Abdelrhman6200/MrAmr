@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { hashPassword, publicUser, requireAuth, signToken, verifyPassword } from '../auth.js';
+import { hashPassword, requireAuth, selfUser, signToken, verifyPassword } from '../auth.js';
 import { HttpError, badRequest } from '../http.js';
 import { createLoginLimiter } from '../security.js';
 import { renderEmail } from '../mail.js';
 import { background } from '../background.js';
 import { translate } from '../../../client/src/i18n.js';
-import { createResetToken, findResetToken, setPassword } from '../passwords.js';
+import { checkNewPassword, createResetToken, findResetToken, isWeakPassword, setPassword } from '../passwords.js';
 import { bump } from '../db.js';
 import { autoLoadSample } from '../seed.js';
 import { deviceOf, record } from '../usage.js';
@@ -41,9 +41,11 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
       throw new HttpError(401, 'Invalid email or password');
     }
     await limiter.succeed(req.ip, email);
-    await db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', [nowUtc(), user.id]);
+    // A password anyone could guess has to be replaced first (the demo accounts keep theirs).
+    if (isWeakPassword(password, user.email) && !user.email.endsWith('@taskflow.local')) user.must_change_password = 1;
+    await db.run('UPDATE users SET last_seen_at = ?, must_change_password = ? WHERE id = ?', [nowUtc(), user.must_change_password, user.id]);
     await record(db, { userId: user.id, kind: 'sign_in', device });
-    res.json({ token: signToken(user, secret), user: publicUser(user) });
+    res.json({ token: signToken(user, secret), user: selfUser(user) });
   });
 
   // First run: while nobody has an account, the first visitor creates the Head of Company.
@@ -53,7 +55,7 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
     const email = String(b.email || '').trim().toLowerCase();
     if (!name) throw badRequest('name is required');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw badRequest('email is invalid');
-    if (typeof b.password !== 'string' || b.password.length < 8) throw badRequest('password must be at least 8 characters');
+    checkNewPassword(b.password, { email });
     const user = await db.tx(async (tx) => {
       await tx.run('SELECT pg_advisory_xact_lock(4244)');
       if ((await tx.get('SELECT COUNT(*) AS n FROM users')).n > 0) return null;
@@ -66,16 +68,17 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
     });
     if (!user) throw new HttpError(409, 'TaskFlow is already set up. Sign in instead.', 'already_setup');
     if (autoSample) await autoLoadSample(db, user.email).catch((err) => console.error('Loading the sample data failed:', err));
-    res.status(201).json({ token: signToken(user, secret), user: publicUser(user) });
+    res.status(201).json({ token: signToken(user, secret), user: selfUser(user) });
   });
 
-  r.get('/me', requireAuth(db, secret), (req, res) => res.json({ user: publicUser(req.user) }));
+  r.get('/me', requireAuth(db, secret), (req, res) => res.json({ user: selfUser(req.user) }));
 
-  // Signs out other devices; this one gets a fresh token.
+  // Signs out other devices; this one gets a fresh token. Someone choosing their
+  // first own password has just signed in with the one they were given.
   r.post('/change-password', requireAuth(db, secret), async (req, res) => {
     const { currentPassword, newPassword } = req.body || {};
-    if (!verifyPassword(String(currentPassword || ''), req.user.password_hash)) throw badRequest('Current password is incorrect');
-    if (typeof newPassword !== 'string' || newPassword.length < 8) throw badRequest('New password must be at least 8 characters');
+    if (!req.user.must_change_password && !verifyPassword(String(currentPassword || ''), req.user.password_hash)) throw badRequest('Current password is incorrect');
+    checkNewPassword(newPassword, { email: req.user.email, currentHash: req.user.password_hash });
     await setPassword(db, req.user.id, newPassword);
     res.json({ ok: true, token: signToken(await byId(req.user.id), secret) });
   });
@@ -112,12 +115,12 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
     const { token, password } = req.body || {};
     const reset = await findResetToken(db, token);
     if (!reset) throw new HttpError(400, 'This reset link is invalid or has expired', 'reset_invalid');
-    if (typeof password !== 'string' || password.length < 8) throw badRequest('New password must be at least 8 characters');
+    checkNewPassword(password, { email: reset.email });
     await setPassword(db, reset.user_id, password);
     const user = await byId(reset.user_id);
     await db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', [nowUtc(), user.id]);
     await record(db, { userId: user.id, kind: 'sign_in', label: 'password reset', device: deviceOf(req.get('user-agent')) });
-    res.json({ token: signToken(user, secret), user: publicUser(user) });
+    res.json({ token: signToken(user, secret), user: selfUser(user) });
   });
 
   return r;

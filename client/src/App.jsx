@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context.jsx';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import ResetPassword from './pages/ResetPassword.jsx';
+import ChoosePassword from './pages/ChoosePassword.jsx';
 import Setup from './pages/Setup.jsx';
 import ServerUnreachable from './pages/ServerUnreachable.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -44,6 +45,7 @@ function Routed() {
   // Reset links work whether or not someone is signed in on this device.
   if (location.pathname === '/reset') return <ResetPassword />;
   if (!user) return meta.needsSetup ? <Setup /> : <Login />;
+  if (user.must_change_password) return <ChoosePassword />;
   return (
     <Layout>
       <Routes>

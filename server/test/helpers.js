@@ -14,3 +14,15 @@ export async function testDb({ withSeed = true } = {}) {
   if (withSeed) await seed(db);
   return db;
 }
+
+// The token to go on with after signing in: an account still on the password it
+// was given chooses its own first. `base` ends in /api.
+export async function ownPassword(base, { token, user }, password = 'only-i-know-this') {
+  if (!user?.must_change_password) return token;
+  const res = await fetch(`${base}/auth/change-password`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ newPassword: password }),
+  });
+  return (await res.json()).token;
+}

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { DEMO_PASSWORD } from '../src/seed.js';
 import { isOperatorKey } from '../src/operator.js';
-import { testDb } from './helpers.js';
+import { ownPassword, testDb } from './helpers.js';
 
 const KEY = 'k'.repeat(20) + 'Operator-Key-For-Tests-1234567890';
 let db;
@@ -25,7 +25,7 @@ const call = async (token, method, path, body, headers = {}) => {
 const op = (method, path, body, key = KEY) => call(null, method, path, body, { 'x-operator-key': key });
 const signIn = async (email) => {
   const r = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: DEMO_PASSWORD }) });
-  return (await r.json()).token;
+  return ownPassword(base, await r.json());
 };
 
 before(async () => {

@@ -10,7 +10,7 @@
 const NOW = "to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')";
 
 // Bump when the schema below changes; startup re-applies it once.
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -522,6 +522,16 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pushed INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_notifications_pushed ON notifications(created_at) WHERE pushed = 0;
+
+-- Added in schema 16 ----------------------------------------------------------
+
+-- 1 while someone still has the password they were given: they choose their own
+-- before anything else. Accounts from before this whose password was never changed
+-- (session_version is still 0) are asked too, except the demo ones. The default
+-- comes last, so running this again changes nobody.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password INTEGER;
+UPDATE users SET must_change_password = CASE WHEN session_version = 0 AND email NOT LIKE '%@taskflow.local' THEN 1 ELSE 0 END WHERE must_change_password IS NULL;
+ALTER TABLE users ALTER COLUMN must_change_password SET DEFAULT 0;
 `;
 
 // Turns `?` placeholders into $1, $2 … (ignoring any inside quoted strings).
@@ -737,7 +747,7 @@ async function endStuckSessions(db) {
   }
 }
 
-async function ensureSchema(db) {
+export async function ensureSchema(db) {
   const current = await db
     .get("SELECT value FROM app_state WHERE key = 'schema'")
     .catch(() => null); // table doesn't exist yet

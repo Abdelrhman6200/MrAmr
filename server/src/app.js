@@ -108,6 +108,8 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
   });
   api.use('/auth', authRoutes(ctx));
   api.use(requireAuth(db, secret));
+  // Still on the password they were given: only /auth (above) answers until they choose their own.
+  api.use((req, _res, next) => next(req.user.must_change_password ? new HttpError(403, 'Choose a new password first', 'password_change_required') : undefined));
   // Refresh the cached org chart if another instance changed it.
   api.use(async (req, _res, next) => {
     try {

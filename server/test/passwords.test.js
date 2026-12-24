@@ -4,6 +4,8 @@ import { createApp } from '../src/app.js';
 import { testDb } from './helpers.js';
 import { DEMO_PASSWORD } from '../src/seed.js';
 import { createMailer, dispatchNotificationEmails } from '../src/mail.js';
+import { isWeakPassword } from '../src/passwords.js';
+import { ensureSchema } from '../src/db.js';
 
 const outbox = [];
 const fakeMailer = { enabled: true, send: async (msg) => outbox.push(msg) };
@@ -124,4 +126,66 @@ test('users can turn notification emails off for themselves', async () => {
   assert.equal(me.email_notifications, true);
   const res = await call('PATCH', `/users/${me.id}`, { email_notifications: false }, token);
   assert.equal(res.body.email_notifications, false);
+});
+
+test('easy passwords are recognised', () => {
+  for (const p of ['12345678', '123456789', '87654321', '00000000', 'aaaaaaaa', 'Password123', 'qwertyuiop', '١٢٣٤٥٦٧٨', 'rana.adel', 'Rana.Adel@x.io']) assert.equal(isWeakPassword(p, 'rana.adel@x.io'), true, p);
+  for (const p of ['nile-boat-77', '12345679', 'rana.adel.7', 'كلمة سر طويلة']) assert.equal(isWeakPassword(p, 'rana.adel@x.io'), false, p);
+});
+
+test('someone given a password chooses their own before anything else', async () => {
+  const ops = await login('ops@taskflow.local');
+  const { body: created } = await call('POST', '/users', { name: 'Rana Adel', email: 'rana@example.com', role: 'instructor', password: 'given-by-ops' }, ops);
+  assert.ok(!('must_change_password' in created));
+  assert.ok((await call('GET', '/users', null, ops)).body.every((u) => !('must_change_password' in u)), 'colleagues can’t see who still has a given password');
+
+  const first = (await call('POST', '/auth/login', { email: 'rana@example.com', password: 'given-by-ops' })).body;
+  assert.equal(first.user.must_change_password, true);
+  const shut = await call('GET', '/tasks', null, first.token);
+  assert.deepEqual([shut.status, shut.body.code], [403, 'password_change_required']);
+  assert.equal((await call('PATCH', `/users/${created.id}`, { name: 'R' }, first.token)).status, 403);
+  assert.equal((await call('GET', '/auth/me', null, first.token)).body.user.must_change_password, true);
+
+  const choose = (newPassword, token = first.token) => call('POST', '/auth/change-password', { newPassword }, token);
+  assert.equal((await choose('short')).status, 400);
+  assert.match((await choose('12345678')).body.error, /too easy/);
+  assert.match((await choose('given-by-ops')).body.error, /different/);
+  const done = await choose('nile-boat-77');
+  assert.equal(done.status, 200);
+  assert.equal((await call('GET', '/tasks', null, done.body.token)).status, 200);
+  assert.equal((await call('GET', '/auth/me', null, first.token)).status, 401, 'the old sign-in ended');
+  assert.equal((await call('POST', '/auth/login', { email: 'rana@example.com', password: 'nile-boat-77' })).body.user.must_change_password, false);
+  // From then on the current password is needed again.
+  assert.match((await choose('another-boat-78', done.body.token)).body.error, /Current password/);
+
+  // An admin setting a new one starts it over; a reset link doesn't (they choose it there).
+  await call('PATCH', `/users/${created.id}`, { password: 'given-again-1' }, ops);
+  assert.equal((await call('POST', '/auth/login', { email: 'rana@example.com', password: 'given-again-1' })).body.user.must_change_password, true);
+  const link = await call('POST', `/users/${created.id}/reset-link`, {}, ops);
+  assert.match((await call('POST', '/auth/reset', { token: link.body.token, password: 'password' })).body.error, /too easy/);
+  assert.equal((await call('POST', '/auth/reset', { token: link.body.token, password: 'chosen-by-rana' })).body.user.must_change_password, false);
+});
+
+test('an easy password has to be replaced at the next sign-in, except on the demo accounts', async () => {
+  const { hashPassword } = await import('../src/auth.js');
+  await db.run("INSERT INTO users (name, email, password_hash, role, avatar_color, session_version) VALUES ('Old', 'old@example.com', ?, 'instructor', '#000', 3)", [hashPassword('12345678')]);
+  assert.equal((await call('POST', '/auth/login', { email: 'old@example.com', password: '12345678' })).body.user.must_change_password, true);
+  assert.equal((await call('POST', '/auth/login', { email: 'ops@taskflow.local', password: DEMO_PASSWORD })).body.user.must_change_password, false);
+});
+
+test('accounts from before this: whoever never changed their password is asked to, once', async () => {
+  const add = (email, version) => db.run("INSERT INTO users (name, email, password_hash, role, avatar_color, session_version, must_change_password) VALUES ('X', ?, 'x', 'instructor', '#000', ?, NULL)", [email, version]);
+  await add('never@example.com', 0);
+  await add('changed@example.com', 1);
+  await add('demo-old@taskflow.local', 0);
+  const upgrade = async () => {
+    await db.run("UPDATE app_state SET value = 14 WHERE key = 'schema'");
+    await ensureSchema(db);
+  };
+  const flag = async (email) => (await db.get('SELECT must_change_password AS f FROM users WHERE email = ?', [email])).f;
+  await upgrade();
+  assert.deepEqual([await flag('never@example.com'), await flag('changed@example.com'), await flag('demo-old@taskflow.local')], [1, 0, 0]);
+  await db.run("UPDATE users SET must_change_password = 0 WHERE email = 'never@example.com'");
+  await upgrade();
+  assert.equal(await flag('never@example.com'), 0);
 });

@@ -10,7 +10,7 @@ const AVATAR_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#
 // New accounts start in the language of whoever adds them (staff are added by
 // an admin working in Arabic, so they open in Arabic); each person can switch.
 const INSERT_USER =
-  'INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color, language) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id';
+  'INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color, language, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) RETURNING id';
 const languageOf = (user) => (user.language === 'ar' ? 'ar' : 'en');
 
 export default function userRoutes({ db, access }) {
@@ -217,7 +217,7 @@ export default function userRoutes({ db, access }) {
         await tx.run(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => fields[k]), target.id]);
       }
       // Same path as a reset: signs them out everywhere and cancels outstanding reset links.
-      if (admin && b.password !== undefined) await setPassword(tx, target.id, b.password);
+      if (admin && b.password !== undefined) await setPassword(tx, target.id, b.password, { temporary: !isSelf });
       // Changes to someone's access are kept in the audit log.
       const changed = ['email', 'role', 'manager_id', 'active', 'is_admin'].filter((k) => k in fields && fields[k] !== target[k]);
       if (changed.length || (admin && b.password !== undefined)) {

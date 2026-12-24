@@ -696,6 +696,11 @@ const en = {
   'users.password': 'Password',
   'users.resetPassword': 'Reset password',
   'users.passwordHint': '(min 8 characters)',
+  'users.firstPassword': 'they choose their own at first sign-in',
+  'choose.title': 'Choose your own password',
+  'choose.why': 'Hello {name}. Other people know the password you were given, so choose one only you know. You’ll use it from now on.',
+  'choose.show': 'Show password',
+  'choose.save': 'Save and continue',
   'users.saved': 'User saved',
 
   'settings.title': 'Your profile',
@@ -1723,6 +1728,11 @@ const ar = {
   'users.password': 'كلمة المرور',
   'users.resetPassword': 'إعادة تعيين كلمة المرور',
   'users.passwordHint': '(٨ أحرف على الأقل)',
+  'users.firstPassword': 'هيختار كلمة سر بنفسه أول مرة يدخل',
+  'choose.title': 'اختار كلمة سر خاصة بيك',
+  'choose.why': 'أهلًا {name}. كلمة السر اللي معاك ناس تانية عارفاها، فاختار واحدة إنت بس اللي تعرفها. هتدخل بيها من دلوقتي.',
+  'choose.show': 'إظهار كلمة السر',
+  'choose.save': 'حفظ ومتابعة',
   'users.saved': 'تم حفظ المستخدم',
 
   'settings.title': 'ملفك الشخصي',
@@ -2141,6 +2151,9 @@ const ar = {
 
 // Server error messages → Arabic. Unknown messages are shown as sent.
 const arErrors = {
+  'Choose a new password first': 'اختار كلمة سر جديدة الأول',
+  'That password is too easy to guess. Choose another one.': 'كلمة السر دي سهلة التخمين. اختار واحدة تانية.',
+  'Choose a password different from the current one': 'اختار كلمة سر مختلفة عن الحالية',
   'Only your manager can change your weekly duties. Tick the steps, then send them for review.': 'مديرك بس اللي يقدر يغيّر مهامك الأسبوعية. علّم على الخطوات وبعدين ابعتها للمراجعة.',
   'Only your manager can delete your weekly duties': 'مديرك بس اللي يقدر يمسح مهامك الأسبوعية',
   'Weekly duties are personal: they can’t be given to someone else': 'المهام الأسبوعية شخصية: ماينفعش تتنقل لحد تاني',

@@ -1,6 +1,30 @@
 import crypto from 'node:crypto';
-import { hashPassword } from './auth.js';
+import { hashPassword, verifyPassword } from './auth.js';
+import { badRequest } from './http.js';
 import { nowUtc } from './time.js';
+
+export const MIN_PASSWORD = 8;
+const COMMON = new Set(
+  `password passw0rd p@ssword p@ssw0rd password1 password12 password123 password1234 qwerty12 qwerty123 qwertyui qwertyuiop asdfghjk asdfghjkl
+   zxcvbnm1 1q2w3e4r 1qaz2wsx q1w2e3r4 abc12345 abcd1234 a1234567 a12345678 12345678a 11223344 12341234 12121212 iloveyou sunshine princess
+   football baseball welcome1 admin123 admin1234 administrator changeme letmein1 trustno1 taskflow taskflow1 taskflow123 mohamed123 ahmed123 egypt123`.split(/\s+/),
+);
+const RUNS = ['01234567890123456789', '98765432109876543210', 'abcdefghijklmnopqrstuvwxyz'];
+
+// Among the first anyone would try: common ones, 12345678 and the like (also in
+// Arabic digits), one character repeated, or the person's own email.
+export function isWeakPassword(password, email = '') {
+  const p = String(password).toLowerCase().replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660);
+  const mail = email.toLowerCase();
+  return COMMON.has(p) || /^(.)\1*$/.test(p) || RUNS.some((r) => r.includes(p)) || p === mail || p === mail.split('@')[0];
+}
+
+// The rules for a password someone chooses for themselves; throws what is wrong.
+export function checkNewPassword(password, { email = '', currentHash = null } = {}) {
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD) throw badRequest('New password must be at least 8 characters');
+  if (isWeakPassword(password, email)) throw badRequest('That password is too easy to guess. Choose another one.');
+  if (currentHash && verifyPassword(password, currentHash)) throw badRequest('Choose a password different from the current one');
+}
 
 const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const inHours = (hours) => new Date(Date.now() + hours * 36e5).toISOString().replace('T', ' ').slice(0, 19);
@@ -27,9 +51,10 @@ export async function findResetToken(q, token) {
 }
 
 // Sets the password, burns every outstanding reset token and signs out all sessions.
-export async function setPassword(q, userId, password) {
+// `temporary`: chosen by someone else, so the person picks their own at the next sign-in.
+export async function setPassword(q, userId, password, { temporary = false } = {}) {
   await q.tx(async (tx) => {
-    await tx.run('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?', [hashPassword(password), userId]);
+    await tx.run('UPDATE users SET password_hash = ?, session_version = session_version + 1, must_change_password = ? WHERE id = ?', [hashPassword(password), temporary ? 1 : 0, userId]);
     await tx.run('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL', [nowUtc(), userId]);
   });
 }

@@ -38,6 +38,9 @@ const TIMEOUT_MS = 30_000;
 let translateMessage = (m) => m;
 export const setErrorTranslator = (fn) => (translateMessage = fn);
 export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn);
+// Told when the account must choose its own password before going on.
+let onPasswordNeeded = () => {};
+export const setPasswordNeededHandler = (fn) => (onPasswordNeeded = fn);
 
 // Thrown when the API can't be reached or something other than the API answered
 // (e.g. a static host returning its index.html because VITE_API_URL is missing).
@@ -47,7 +50,7 @@ async function request(method, path, body) {
   try {
     return await send(method, path, body);
   } catch (err) {
-    if (method === 'GET' && err.status !== 401) onFailure(err);
+    if (method === 'GET' && err.status !== 401 && err.code !== 'password_change_required') onFailure(err);
     throw err;
   }
 }
@@ -77,6 +80,7 @@ async function send(method, path, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && path !== '/auth/login') onUnauthorized();
+    if (data.code === 'password_change_required') onPasswordNeeded();
     const why = res.status >= 500 ? [data.details?.ref, data.details?.message].filter(Boolean).join(': ') : '';
     const ref = why ? ` (${why})` : '';
     throw new ApiError(res.status, translateMessage(data.error || res.statusText) + ref, data.code, data.details);

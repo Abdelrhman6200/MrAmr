@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, getToken, setErrorTranslator, setFailureHandler, setToken, setUnauthorizedHandler } from './api.js';
+import { api, getToken, setErrorTranslator, setFailureHandler, setPasswordNeededHandler, setToken, setUnauthorizedHandler } from './api.js';
 import { turnOffAlerts } from './push.js';
 import { DICTS, localeOf, setActiveLocale, translate, translateError } from './i18n.js';
 
@@ -46,6 +46,7 @@ export function AppProvider({ children }) {
   }, [forget]);
 
   useEffect(() => setUnauthorizedHandler(forget), [forget]);
+  useEffect(() => setPasswordNeededHandler(() => setUser((u) => (u && !u.must_change_password ? { ...u, must_change_password: true } : u))), []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -66,7 +67,7 @@ export function AppProvider({ children }) {
       /* storage unavailable */
     }
     setUser((u) => {
-      if (u && u.language !== next) api.patch(`/users/${u.id}`, { language: next }).catch(() => {});
+      if (u && !u.must_change_password && u.language !== next) api.patch(`/users/${u.id}`, { language: next }).catch(() => {});
       return u ? { ...u, language: next } : u;
     });
   }, []);
@@ -103,16 +104,18 @@ export function AppProvider({ children }) {
     boot();
   }, [boot]);
 
+  // Nothing loads until someone has chosen their own password.
+  const ready = !!user && !user.must_change_password;
   useEffect(() => {
-    if (user) api.get('/users').then(setUsers).catch(() => {});
+    if (ready) api.get('/users').then(setUsers).catch(() => {});
     // Who can review a task: managers only.
-    if (user) api.get('/users/reviewers').then(setReviewers).catch(() => {});
+    if (ready) api.get('/users/reviewers').then(setReviewers).catch(() => {});
   }, [user, version]);
 
   // Current and upcoming deputies involving this user (see the Team page's Cover tab).
   const [delegations, setDelegations] = useState([]);
   useEffect(() => {
-    if (user) api.get('/delegations').then(setDelegations).catch(() => {});
+    if (ready) api.get('/delegations').then(setDelegations).catch(() => {});
   }, [user, version]);
 
   const signIn = (token, u) => {

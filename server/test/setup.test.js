@@ -109,6 +109,11 @@ test('a locked-out admin can set a new password from the deployment settings', a
   // Running again with the same settings keeps the new sign-in working.
   await bootstrap(db, { ADMIN_RESET: '1', ADMIN_EMAIL: email, ADMIN_PASSWORD: 'recovered-pass-1' });
   assert.equal((await fetch(`${base}/auth/me`, { headers: { authorization: `Bearer ${ok.body.token}` } })).status, 200);
+  // Settings left behind don't undo a password chosen in the app since.
+  const { setPassword } = await import('../src/passwords.js');
+  await setPassword(db, ok.body.user.id, 'chosen-in-the-app');
+  await bootstrap(db, { ADMIN_RESET: '1', ADMIN_EMAIL: email, ADMIN_PASSWORD: 'recovered-pass-1' });
+  assert.equal((await post('/auth/login', { email, password: 'chosen-in-the-app' })).status, 200);
 });
 
 test('ADMIN_RESET creates the account when it does not exist', async () => {
@@ -186,6 +191,7 @@ test('ADD_ACCOUNTS creates staff accounts once, with their role and manager', as
   assert.equal(coord.manager_email, 'boss.mkt@x.io');
   const login = await post('/auth/login', { email: 'coord@x.io', password: 'first-pass-1' });
   assert.equal(login.status, 200);
+  assert.equal(login.body.user.must_change_password, true);
 });
 
 test('the demo staff accounts are added once, after the Head of Company exists', async () => {

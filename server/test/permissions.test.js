@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { DEMO_PASSWORD } from '../src/seed.js';
 import { localDate } from '../src/time.js';
-import { testDb } from './helpers.js';
+import { ownPassword, testDb } from './helpers.js';
 
 let db;
 let server;
@@ -13,7 +13,9 @@ const as = {};
 
 async function signIn(email, password = DEMO_PASSWORD) {
   const res = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
-  const { token, user } = await res.json();
+  const session = await res.json();
+  const { user } = session;
+  const token = await ownPassword(base, session);
   assert.ok(token, `signed in as ${email}`);
   const call = async (method, path, body) => {
     const r = await fetch(base + path, {

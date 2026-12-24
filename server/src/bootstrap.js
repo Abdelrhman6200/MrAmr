@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { hashPassword, verifyPassword } from './auth.js';
 import { setPassword } from './passwords.js';
 import { bump, readCounter } from './db.js';
@@ -57,12 +58,16 @@ async function firstRun(db, env, allowDemo) {
 
 // Locked out with no email set up (or the account doesn't exist): set ADMIN_RESET=1 with ADMIN_EMAIL and ADMIN_PASSWORD,
 // redeploy, sign in with that password, then remove the three settings.
-// Only someone who can change the deployment's settings can do this.
+// Only someone who can change the deployment's settings can do this. Each password
+// is applied once: settings left behind don't undo one chosen in the app later.
 async function recoverAdmin(db, env) {
   const { ADMIN_RESET, ADMIN_EMAIL, ADMIN_PASSWORD } = env;
   if (ADMIN_RESET !== '1' || !ADMIN_EMAIL || !ADMIN_PASSWORD) return;
   if (ADMIN_PASSWORD.length < 8) throw new Error('ADMIN_PASSWORD must be at least 8 characters');
   const email = ADMIN_EMAIL.trim().toLowerCase();
+  const applied = crypto.createHash('sha256').update(`${email}\n${ADMIN_PASSWORD}`).digest('hex');
+  if ((await db.get("SELECT value FROM app_secrets WHERE key = 'admin_reset'"))?.value === applied) return;
+  const done = () => db.run("INSERT INTO app_secrets (key, value) VALUES ('admin_reset', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [applied]);
   const user = await db.get('SELECT id, password_hash FROM users WHERE email = ?', [email]);
   if (!user) {
     // No such account yet: create it as a Head of Company.
@@ -73,12 +78,14 @@ async function recoverAdmin(db, env) {
       );
       await bump(tx, 'org');
     });
+    await done();
     return console.log(`ADMIN_RESET: created the Head of Company account ${email}. Remove ADMIN_RESET from the settings now.`);
   }
   // Already set: don't sign people out again on every start.
-  if (verifyPassword(ADMIN_PASSWORD, user.password_hash)) return;
+  if (verifyPassword(ADMIN_PASSWORD, user.password_hash)) return done();
   await setPassword(db, user.id, ADMIN_PASSWORD);
   await db.run('UPDATE users SET active = 1 WHERE id = ?', [user.id]);
+  await done();
   console.log(`ADMIN_RESET: set a new password for ${ADMIN_EMAIL}. Remove ADMIN_RESET from the settings now.`);
 }
 
@@ -133,7 +140,7 @@ async function createAccounts(db, rows, hash, label) {
       if (await tx.get('SELECT 1 FROM users WHERE email = ?', [email])) return false;
       const manager = managerEmail ? await tx.get('SELECT id FROM users WHERE email = ?', [managerEmail.toLowerCase()]) : null;
       await tx.run(
-        "INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color) VALUES (?, ?, ?, ?, ?, ?, '#0ea5e9') ON CONFLICT (email) DO NOTHING",
+        "INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color, must_change_password) VALUES (?, ?, ?, ?, ?, ?, '#0ea5e9', 1) ON CONFLICT (email) DO NOTHING",
         [name || email.split('@')[0], email, hash, role, title || ROLES[role].label, manager?.id ?? null],
       );
       await bump(tx, 'org');

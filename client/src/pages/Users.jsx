@@ -390,7 +390,7 @@ function UserForm({ editing, people, onClose, onSaved }) {
           <UserSelect users={people.filter((p) => p.id !== editing?.id && p.active)} value={form.manager_id} onChange={set('manager_id')} placeholder={t('users.noManager')} />
         </label>
         <label>
-          {editing ? t('users.resetPassword') : t('users.password')} <span className="hint">{t('users.passwordHint')}</span>
+          {editing ? t('users.resetPassword') : t('users.password')} <span className="hint">{t('users.passwordHint')}{editing?.id !== me.id && ` · ${t('users.firstPassword')}`}</span>
           <input type="password" required={!editing} minLength={8} value={form.password} onChange={set('password')} autoComplete="new-password" />
         </label>
         {editing && editing.id !== me.id && (
