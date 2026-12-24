@@ -459,6 +459,10 @@ kbd {
   background: #dcfce7;
   color: #15803d;
 }
+.status-missed {
+  background: #f1ebe4;
+  color: #7c4a1e;
+}
 .overdue-pill {
   background: var(--danger);
   color: #fff;
@@ -1463,6 +1467,11 @@ html[lang='ar'] .table thead th {
 .alert.info {
   background: var(--accent-soft);
   border-color: #cde9d6;
+  color: #14532d;
+}
+.alert.success {
+  background: var(--success-soft);
+  border-color: #bfe5cd;
   color: #14532d;
 }
 .alert.sm {
@@ -3470,4 +3479,160 @@ html[dir='rtl'] .gather-chip {
 }
 .date-range input[type='date'] {
   width: auto;
+}
+
+/* Weekly duties on the home page: big rows to tap, on a phone above all */
+.duty-card {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  max-width: 760px;
+}
+.duty-card.closed {
+  border-color: var(--border);
+}
+.duty-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.duty-head h2 {
+  margin: 0;
+}
+.duty-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.duty-steps li + li {
+  border-top: 1px solid var(--border);
+}
+.duty-steps label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 4px;
+  cursor: pointer;
+  font-size: 15px;
+}
+.duty-steps input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+.duty-steps label.done span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.duty-card.closed .duty-steps label {
+  cursor: default;
+}
+.duty-card .alert {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.duty-send {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 12px;
+  justify-content: center;
+}
+.duty-hint {
+  margin: 10px 0 0;
+}
+.alerts-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 760px;
+}
+.alerts-card p {
+  margin: 2px 0 0;
+}
+.alerts-card > svg {
+  color: var(--accent);
+  flex: none;
+}
+.alerts-card .row {
+  flex: none;
+}
+.team-duty-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 2px 14px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.team-duty-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.team-duty-list button:hover {
+  background: var(--surface-2);
+}
+.duty-state {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.duty-state.some {
+  color: var(--warn);
+  font-weight: 600;
+}
+.duty-state.ok {
+  color: var(--success);
+  font-weight: 600;
+}
+.weekly-list {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.weekly-list.on {
+  background: var(--accent-soft);
+  border-color: #cde9d6;
+}
+p.weekly-list {
+  border-style: dashed;
+}
+@media (max-width: 640px) {
+  .alerts-card {
+    flex-wrap: wrap;
+  }
+  .alerts-card .grow {
+    flex: 1 1 200px;
+  }
+  .alerts-card .row {
+    width: 100%;
+  }
+  .alerts-card .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .team-duties .duty-head {
+    flex-direction: column;
+  }
 }

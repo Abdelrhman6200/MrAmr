@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { isLeadershipUser, useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
-import { Empty, Spinner, timeAgo, typesFor, useSops } from '../components/ui.jsx';
+import { Empty, Spinner, formatDate, timeAgo, todayISO, typesFor, useSops } from '../components/ui.jsx';
 import { canEditSop, sopFor } from '../sops.js';
 import { canEditRoleSop, roleSopFor } from '../roleSops.js';
 
@@ -96,6 +96,10 @@ export default function Sops() {
 // One card per role, by department; the user's own role is marked.
 function RoleSops({ custom, onSaved, focus, q }) {
   const { meta, user, lang, t, roleLabel, deptLabel } = useApp();
+  const [lists, setLists] = useState(null);
+  useEffect(() => {
+    api.get('/duties/roles').then(setLists).catch(() => {});
+  }, []);
   const matches = (role) => {
     if (!q) return true;
     const sop = roleSopFor(role, lang, custom);
@@ -115,6 +119,8 @@ function RoleSops({ custom, onSaved, focus, q }) {
             role={role}
             custom={custom}
             onSaved={onSaved}
+            lists={lists}
+            setLists={setLists}
             mine={role === user.role}
             focused={role === focus}
             canEdit={isLeadershipUser(meta, user) || canEditRoleSop(meta.roles, meta.userAdminRoles, user.role, role)}
@@ -125,7 +131,7 @@ function RoleSops({ custom, onSaved, focus, q }) {
   ));
 }
 
-function RoleCard({ role, custom, onSaved, mine, focused, canEdit }) {
+function RoleCard({ role, custom, onSaved, lists, setLists, mine, focused, canEdit }) {
   const { t, lang, notify, roleLabel } = useApp();
   const sop = roleSopFor(role, lang, custom);
   const edited = custom[`role:${role}`];
@@ -180,6 +186,7 @@ function RoleCard({ role, custom, onSaved, mine, focused, canEdit }) {
           {sop.purpose && <p className="sop-when">{sop.purpose}</p>}
           {list('daily')}
           {list('weekly')}
+          {lists && (sop.weekly.length > 0 || lists.on[role]) && <WeeklyList role={role} lists={lists} setLists={setLists} canEdit={canEdit} />}
           {list('system')}
           {sop.escalate && (
             <div className="sop-done">
@@ -212,6 +219,40 @@ function RoleCard({ role, custom, onSaved, mine, focused, canEdit }) {
         </div>
       )}
     </article>
+  );
+}
+
+// Whether everyone in the role gets the "every week" steps as a checklist each Saturday.
+function WeeklyList({ role, lists, setLists, canEdit }) {
+  const { t, notify, refresh } = useApp();
+  const [busy, setBusy] = useState(false);
+  if (lists.built_in.includes(role)) return <p className="hint weekly-list">{t('roleSop.listBuiltIn')}</p>;
+  const from = lists.on[role];
+  if (!from && !canEdit) return null;
+  const flip = async () => {
+    setBusy(true);
+    try {
+      setLists(await api.put(`/duties/roles/${role}`, { on: !from }));
+      refresh();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`weekly-list ${from ? 'on' : ''}`}>
+      <Icon name="checklist" size={16} />
+      <div className="grow">
+        <b>{!from ? t('roleSop.listOff') : from > todayISO() ? t('roleSop.listFrom', { date: formatDate(from) }) : t('roleSop.listOn')}</b>
+        {canEdit && <div className="muted sm">{t('roleSop.listHint')}</div>}
+      </div>
+      {canEdit && (
+        <button className="btn sm no-print" disabled={busy} onClick={flip}>
+          {from ? t('roleSop.listTurnOff') : t('roleSop.listTurnOn')}
+        </button>
+      )}
+    </div>
   );
 }
 

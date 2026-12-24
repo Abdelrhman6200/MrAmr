@@ -3,7 +3,7 @@
 // canEditRoleSop), or reset them to the built-in version.
 import { Router } from 'express';
 import { badRequest, forbidden, oneOf } from '../http.js';
-import { ROLES, TASK_TYPES, USER_ADMIN_ROLES, isLeadership, isRole, keys } from '../meta.js';
+import { CLOSED, ROLES, TASK_TYPES, USER_ADMIN_ROLES, isLeadership, isRole, keys } from '../meta.js';
 import { canEditSop, normaliseSop, sopFor } from '../../../client/src/sops.js';
 import { canEditRoleSop, normaliseRoleSop } from '../../../client/src/roleSops.js';
 import { localDate, nowUtc } from '../time.js';
@@ -57,8 +57,8 @@ export default function sopRoutes({ db, access }) {
     const rows = await db.all(
       `SELECT t.type,
          COUNT(*)::int AS used,
-         COUNT(*) FILTER (WHERE t.status <> 'done')::int AS open,
-         COUNT(*) FILTER (WHERE t.status <> 'done' AND t.due_date < ?)::int AS late,
+         COUNT(*) FILTER (WHERE t.status NOT IN ${CLOSED})::int AS open,
+         COUNT(*) FILTER (WHERE t.status NOT IN ${CLOSED} AND t.due_date < ?)::int AS late,
          COUNT(*) FILTER (WHERE t.status = 'done' AND t.due_date IS NOT NULL)::int AS done_with_date,
          COUNT(*) FILTER (WHERE t.status = 'done' AND t.due_date IS NOT NULL AND substr(t.completed_at, 1, 10) <= t.due_date)::int AS on_time
        FROM tasks t WHERE ${scope.sql} AND t.created_at >= ? GROUP BY t.type`,

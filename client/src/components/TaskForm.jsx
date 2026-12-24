@@ -65,7 +65,7 @@ export default function TaskForm() {
     }
   };
 
-  const statuses = meta.statuses.filter((s) => s.key !== 'done' || !form.reviewer_id);
+  const statuses = meta.statuses.filter((s) => !s.system && (s.key !== 'done' || !form.reviewer_id));
 
   return (
     <Modal

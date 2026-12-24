@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, getToken, setErrorTranslator, setFailureHandler, setToken, setUnauthorizedHandler } from './api.js';
+import { turnOffAlerts } from './push.js';
 import { DICTS, localeOf, setActiveLocale, translate, translateError } from './i18n.js';
 
 const LANG_KEY = 'taskflow.lang';
@@ -33,12 +34,18 @@ export function AppProvider({ children }) {
 
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
-  const logout = useCallback(() => {
+  const forget = useCallback(() => {
     setToken(null);
     setUser(null);
   }, []);
+  // Signing out also stops this device's alerts, which could be a shared one
+  // (not when a sign-in just expires: the person is still theirs to alert).
+  const logout = useCallback(async () => {
+    await Promise.race([turnOffAlerts().catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
+    forget();
+  }, [forget]);
 
-  useEffect(() => setUnauthorizedHandler(logout), [logout]);
+  useEffect(() => setUnauthorizedHandler(forget), [forget]);
 
   useEffect(() => {
     document.documentElement.lang = lang;

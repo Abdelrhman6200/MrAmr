@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../context.jsx';
-import { todayISO, useTaskDialog } from '../components/ui.jsx';
+import { isClosed, todayISO, useTaskDialog } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -87,7 +87,7 @@ export default function CalendarPage() {
               {list.slice(0, 4).map((task) => (
                 <button
                   key={task.id}
-                  className={`cal-task status-${task.status} ${task.status !== 'done' && key < today ? 'late' : ''}`}
+                  className={`cal-task status-${task.status} ${!isClosed(task) && key < today ? 'late' : ''}`}
                   style={{ borderInlineStartColor: task.project_color || '#94a3b8' }}
                   onClick={() => open(task.id)}
                   title={`${task.title} — ${task.assignee_name || t('common.unassigned')}`}

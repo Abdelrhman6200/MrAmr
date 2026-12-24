@@ -1,11 +1,14 @@
 import express, { Router } from 'express';
 import { HttpError, badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
-import { PRIORITIES, ROLES, STATUSES, TASK_TYPES, TRACKS, isManagerRole, keys } from '../meta.js';
+import { CLOSED, PRIORITIES, ROLES, STATUSES, TASK_TYPES, TRACKS, isManagerRole, keys } from '../meta.js';
 import { localDate, nowUtc } from '../time.js';
 import { weekStart } from '../weekly.js';
 import { translate } from '../../../client/src/i18n.js';
 import { stepsFor } from './sops.js';
 import { normaliseSop } from '../../../client/src/sops.js';
+
+// The statuses people can choose (the app sets the rest itself).
+const SETTABLE = keys(STATUSES.filter((s) => !s.system));
 
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
@@ -107,11 +110,18 @@ export default function taskRoutes({ db, access }) {
     return t;
   }
 
+  const dutyLocked = (user, t) => !!t.weekly_key && !access.managesDuty(user, t);
+  const checkDutyOpen = (user, t) => {
+    if (dutyLocked(user, t)) throw forbidden('Only your manager can change your weekly duties. Tick the steps, then send them for review.');
+  };
+
   const perms = async (user, t) => ({
     can_edit: await access.canEditTask(user, t),
     can_delete: await access.canDeleteTask(user, t),
     can_review: access.canReviewTask(user, t),
     can_change_reviewer: await access.canChangeReviewer(user, t),
+    // A weekly duty of one's own: tick the steps and send it for review, nothing else.
+    duty_locked: dutyLocked(user, t),
   });
 
   const respond = async (req, res, id, status = 200) => {
@@ -168,7 +178,7 @@ export default function taskRoutes({ db, access }) {
         break;
     }
     if (q.status) add('t.status = ANY(?::text[])', String(q.status).split(','));
-    if (q.open === '1') add("t.status != 'done'");
+    if (q.open === '1') add(`t.status NOT IN ${CLOSED}`);
     if (q.priority) add('t.priority = ?', String(q.priority));
     if (q.type) add('t.type = ANY(?::text[])', String(q.type).split(','));
     if (q.track) add("(',' || t.track || ',') LIKE ?", `%,${likeEscape(String(q.track))},%`);
@@ -179,9 +189,9 @@ export default function taskRoutes({ db, access }) {
     if (q.department) add('a.role = ANY(?::text[])', rolesInDept(q.department));
     if (q.tag) add("(',' || t.tags || ',') LIKE ?", `%,${likeEscape(String(q.tag).toLowerCase())},%`);
     if (q.q) add('(t.title ILIKE ? OR t.description ILIKE ?)', `%${likeEscape(q.q)}%`, `%${likeEscape(q.q)}%`);
-    if (q.due === 'overdue') add("t.status != 'done' AND t.due_date < ?", today);
+    if (q.due === 'overdue') add(`t.status NOT IN ${CLOSED} AND t.due_date < ?`, today);
     if (q.due === 'today') add('t.due_date = ?', today);
-    if (q.due === 'week') add("t.status != 'done' AND t.due_date BETWEEN ? AND ?", today, localDate(7));
+    if (q.due === 'week') add(`t.status NOT IN ${CLOSED} AND t.due_date BETWEEN ? AND ?`, today, localDate(7));
     if (q.due === 'tomorrow') add('t.due_date = ?', localDate(1));
     // The working week runs Saturday to Friday.
     if (q.due === 'thisweek' || q.due === 'nextweek') {
@@ -200,7 +210,7 @@ export default function taskRoutes({ db, access }) {
 
     const limit = Math.min(Math.max(Math.floor(Number(q.limit)) || 500, 1), 1000);
     const rows = await db.all(
-      `${TASK_SELECT} WHERE ${where.join(' AND ')} ORDER BY t.status = 'done', ${PRIORITY_ORDER}, t.due_date IS NULL, t.due_date, t.id DESC LIMIT ${limit}`,
+      `${TASK_SELECT} WHERE ${where.join(' AND ')} ORDER BY t.status IN ${CLOSED}, ${PRIORITY_ORDER}, t.due_date IS NULL, t.due_date, t.id DESC LIMIT ${limit}`,
       params,
     );
     res.json(rows);
@@ -281,7 +291,7 @@ export default function taskRoutes({ db, access }) {
     await checkAssignee(req.user, assigneeId, projectId);
     const reviewerId = optionalId(b.reviewer_id, 'reviewer_id') ?? null;
     await checkReviewer(reviewerId);
-    const status = b.status ? oneOf(b.status, keys(STATUSES), 'status') : 'todo';
+    const status = b.status ? oneOf(b.status, SETTABLE, 'status') : 'todo';
     if (status === 'in_review' && !reviewerId) throw badRequest('Pick a reviewer before sending a task to review');
     if (status === 'done' && reviewerId) throw badRequest('Tasks with a reviewer must be approved before they are done');
     const values = [
@@ -375,6 +385,7 @@ export default function taskRoutes({ db, access }) {
   r.patch('/:id', async (req, res) => {
     const t = await loadEditable(req);
     const b = req.body || {};
+    if (Object.keys(b).some((k) => k !== 'status')) checkDutyOpen(req.user, t);
     const f = {};
     if (b.title !== undefined) f.title = requiredString(b.title, 'title', 300);
     if (b.description !== undefined) f.description = String(b.description || '');
@@ -391,6 +402,7 @@ export default function taskRoutes({ db, access }) {
     }
     if (b.assignee_id !== undefined) {
       f.assignee_id = optionalId(b.assignee_id, 'assignee_id');
+      if (f.assignee_id !== t.assignee_id && t.weekly_key) throw badRequest('Weekly duties are personal: they can’t be given to someone else');
       if (f.assignee_id !== t.assignee_id) await checkAssignee(req.user, f.assignee_id, f.project_id !== undefined ? f.project_id : t.project_id);
     }
     if (b.reviewer_id !== undefined) {
@@ -406,7 +418,11 @@ export default function taskRoutes({ db, access }) {
     // reviewer can't be removed and the task completed in the same request.
     const gatekeeper = t.reviewer_id ?? reviewerId;
     if (b.status !== undefined) {
-      f.status = oneOf(b.status, keys(STATUSES), 'status');
+      f.status = b.status === t.status ? t.status : oneOf(b.status, SETTABLE, 'status');
+      // Missed work can be finished late; putting it back on the list is a manager's call.
+      if (t.status === 'missed' && !['missed', 'in_review', 'done'].includes(f.status) && t.assignee_id === req.user.id && t.reporter_id !== req.user.id && !access.managesDuty(req.user, t)) {
+        throw forbidden('Only a manager can reopen missed work');
+      }
       if (f.status === 'in_review' && !reviewerId) throw badRequest('Pick a reviewer before sending a task to review');
       if (f.status === 'done' && t.status !== 'done' && gatekeeper && !access.canReviewTask(req.user, { ...t, reviewer_id: gatekeeper })) {
         throw badRequest('This task has a reviewer — send it to review so they can approve it');
@@ -456,8 +472,13 @@ export default function taskRoutes({ db, access }) {
 
   r.delete('/:id', async (req, res) => {
     const t = await loadVisible(req);
+    if (dutyLocked(req.user, t)) throw forbidden('Only your manager can delete your weekly duties');
     if (!(await access.canDeleteTask(req.user, t))) throw forbidden('Only the creator, their managers or the project owner can delete this task');
-    await db.run('DELETE FROM tasks WHERE id = ?', [t.id]);
+    await db.tx(async (tx) => {
+      await tx.run('DELETE FROM tasks WHERE id = ?', [t.id]);
+      // Otherwise this week's duties would be created again tomorrow.
+      if (t.weekly_key && t.assignee_id) await tx.run('INSERT INTO weekly_skips (user_id, week) VALUES (?, ?) ON CONFLICT DO NOTHING', [t.assignee_id, t.weekly_key]);
+    });
     res.status(204).end();
   });
 
@@ -528,6 +549,7 @@ export default function taskRoutes({ db, access }) {
 
   r.post('/:id/checklist', async (req, res) => {
     const t = await loadEditable(req);
+    checkDutyOpen(req.user, t);
     const text = requiredString(req.body?.text, 'text', 500);
     const c = await db.get(
       `INSERT INTO checklist_items (task_id, text, position)
@@ -540,6 +562,7 @@ export default function taskRoutes({ db, access }) {
   // Appends the task type's SOP steps (with their required marks) to the checklist.
   r.post('/:id/checklist/sop', async (req, res) => {
     const t = await loadEditable(req);
+    checkDutyOpen(req.user, t);
     const steps = checklistItems(await stepsFor(db, t.type, req.user.language));
     if (!steps.length) throw badRequest('This type has no SOP steps');
     await db.run(
@@ -554,6 +577,7 @@ export default function taskRoutes({ db, access }) {
   r.patch('/:id/checklist/:itemId', async (req, res) => {
     const t = await loadEditable(req);
     const c = await item(t, req.params.itemId);
+    if (req.body?.text !== undefined) checkDutyOpen(req.user, t);
     const text = req.body?.text !== undefined ? requiredString(req.body.text, 'text', 500) : c.text;
     const done = req.body?.done !== undefined ? (req.body.done ? 1 : 0) : c.done;
     await db.run('UPDATE checklist_items SET text = ?, done = ? WHERE id = ?', [text, done, c.id]);
@@ -562,6 +586,7 @@ export default function taskRoutes({ db, access }) {
 
   r.delete('/:id/checklist/:itemId', async (req, res) => {
     const t = await loadEditable(req);
+    checkDutyOpen(req.user, t);
     const c = await item(t, req.params.itemId);
     // Otherwise the assignee could skip a required step by deleting it.
     if (c.required && t.assignee_id === req.user.id && t.reporter_id !== req.user.id && req.user.role !== 'ceo') {

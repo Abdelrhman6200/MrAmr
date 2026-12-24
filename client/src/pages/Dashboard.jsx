@@ -6,6 +6,8 @@ import { ActivityText } from '../components/TaskDetail.jsx';
 import { TaskCard } from '../components/TaskViews.jsx';
 import { Avatar, Empty, formatDate, timeAgo, todayISO, Spinner } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
+import { MyDuties, TeamDuties } from '../components/Duties.jsx';
+import { AlertsCard } from '../components/PhoneAlerts.jsx';
 
 function Stat({ label, value, tone, to, icon }) {
   const body = (
@@ -50,6 +52,7 @@ export default function Dashboard() {
   }, [version, canUseCalls, user.role]);
 
   if (!data) return <Spinner />;
+  const upcoming = data.upcoming.filter((x) => !data.duties.some((d) => d.id === x.id));
   const c = data.counts;
   const open = (c.todo || 0) + (c.in_progress || 0) + (c.blocked || 0) + (c.in_review || 0);
   const hour = new Date().getHours();
@@ -87,6 +90,9 @@ export default function Dashboard() {
         </Link>
       )}
 
+      <MyDuties duties={data.duties} />
+      <AlertsCard />
+
       <div className="stats">
         <Stat icon="tasks" label={t('dash.open')} value={open} to="/tasks?scope=mine" />
         <Stat icon="progress" label={t('dash.inProgress')} value={c.in_progress} />
@@ -98,6 +104,7 @@ export default function Dashboard() {
       </div>
 
       <div className="dash-grid">
+        <TeamDuties />
         {data.reviewQueue.length > 0 && (
           <section className="panel">
             <h2>{t('dash.reviewQueue')}</h2>
@@ -124,9 +131,9 @@ export default function Dashboard() {
 
         <section className="panel">
           <h2>{t('dash.upNext')}</h2>
-          {data.upcoming.length ? (
+          {upcoming.length ? (
             <div className="card-list">
-              {data.upcoming.map((t) => (
+              {upcoming.map((t) => (
                 <TaskCard key={t.id} task={t} />
               ))}
             </div>
@@ -152,6 +159,7 @@ export default function Dashboard() {
           <section className="panel span-2">
             <h2>{t('dash.workload')}</h2>
             {data.team.length ? (
+              <div className="table-wrap flat">
               <table className="table">
                 <thead>
                   <tr>
@@ -185,6 +193,7 @@ export default function Dashboard() {
                   ))}
                 </tbody>
               </table>
+              </div>
             ) : (
               <Empty icon="team">{t('dash.noReports')}</Empty>
             )}

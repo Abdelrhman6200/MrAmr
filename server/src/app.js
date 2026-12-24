@@ -21,23 +21,28 @@ import gradeRoutes from './routes/grades.js';
 import { leaveRoutes, shiftRoutes } from './routes/people.js';
 import platformRoutes from './routes/platform.js';
 import usageRoutes from './routes/usage.js';
+import pushRoutes from './routes/push.js';
+import dutyRoutes from './routes/duties.js';
 import { trackChanges } from './usage.js';
 import { cors, securityHeaders } from './security.js';
 import { createMailer, emailDispatcher } from './mail.js';
 import { background } from './background.js';
 import { autoLoadSample, readStatus } from './seed.js';
-import { ensureRecurring, ensureWeeklyDuties } from './weekly.js';
+import { claimCronRun, dailyWork } from './daily.js';
+import { pushDispatcher } from './push.js';
 import { localDate } from './time.js';
 import { sendWeeklyDigests } from './digest.js';
 
 // digests: send the managers' weekly summaries (off in tests).
-export function createApp({ db, secret, staticDir, mailer = createMailer({}), appUrl = null, corsOrigins = [], cronSecret = null, autoSample = false, digests = false }) {
+// pusher: sends phone alerts (see push.js); without one they are off.
+export function createApp({ db, secret, staticDir, mailer = createMailer({}), appUrl = null, corsOrigins = [], cronSecret = null, autoSample = false, digests = false, pusher = null }) {
   const app = express();
   const access = makeAccess(db);
   // appUrl (APP_URL) is the public address used in emailed links; never derived from request headers.
-  const ctx = { db, secret, access, mailer, autoSample, appUrl: appUrl ? appUrl.replace(/\/+$/, '') : null };
+  const ctx = { db, secret, access, mailer, pusher, autoSample, appUrl: appUrl ? appUrl.replace(/\/+$/, '') : null };
   const dispatchEmails = emailDispatcher(db, mailer, ctx.appUrl);
   app.locals.dispatchEmails = dispatchEmails;
+  const dispatchPushes = pushDispatcher(db, pusher);
 
   // Behind a reverse proxy (nginx, a load balancer) set TRUST_PROXY=1 so login throttling sees real client IPs.
   if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
@@ -48,10 +53,16 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
   // Hosting platforms cap request bodies (Vercel: 4.5 MB); big call sheets are sent in parts.
   app.use(express.json({ limit: '4mb' }));
 
-  // Changes can create notifications; email them once the response is on its way.
-  if (mailer.enabled) {
+  // Changes can create notifications; email them, and alert phones, once the response is on its way.
+  if (mailer.enabled || pusher) {
     app.use('/api', (req, res, next) => {
-      if (req.method !== 'GET') res.on('finish', () => res.statusCode < 400 && background('Notification emails', dispatchEmails));
+      if (req.method !== 'GET') {
+        res.on('finish', () => {
+          if (res.statusCode >= 400) return;
+          if (mailer.enabled) background('Notification emails', dispatchEmails);
+          if (pusher) background('Phone alerts', dispatchPushes);
+        });
+      }
       next();
     });
   }
@@ -83,13 +94,16 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
     const state = await appState();
     res.json({ departments: DEPARTMENTS, roles: ROLES, statuses: STATUSES, priorities: PRIORITIES, taskTypes: TASK_TYPES, tracks: TRACKS, projectStatuses: PROJECT_STATUSES, userAdminRoles: USER_ADMIN_ROLES, callStatuses: CALL_STATUSES, centerAdminRoles: CENTER_ADMIN_ROLES, weekdays: WEEKDAYS, emailEnabled: mailer.enabled, resetByEmail: mailer.enabled && !!ctx.appUrl, demo: state.demo, needsSetup: state.needs_setup, sampleData: state.sample_data });
   });
-  // Scheduled sweep (Vercel Cron) that retries any notification emails left behind.
+  // The daily job (Vercel Cron): the day's work and reminders, the managers' weekly
+  // summaries, and any emails left behind. With a CRON_SECRET only Vercel can call
+  // it; without one it still runs, at most every ten minutes (see claimCronRun).
   api.get('/cron/emails', async (req, res) => {
-    if (!cronSecret || req.get('authorization') !== `Bearer ${cronSecret}`) throw new HttpError(401, 'Not authenticated');
-    await ensureWeeklyDuties(db);
-    await ensureRecurring(db);
+    if (cronSecret) {
+      if (req.get('authorization') !== `Bearer ${cronSecret}`) throw new HttpError(401, 'Not authenticated');
+    } else if (!(await claimCronRun(db))) return res.json({ ok: true, skipped: true });
+    await dailyWork(db);
     if (digests) await sendWeeklyDigests(db, localDate());
-    await dispatchEmails();
+    await Promise.all([dispatchEmails(), dispatchPushes()]);
     res.json({ ok: true });
   });
   api.use('/auth', authRoutes(ctx));
@@ -103,9 +117,8 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
       next(err);
     }
   });
-  // Today's recurring work (weekly duties, recurring tasks), checked once per
-  // instance per day and whenever the people change (a new assistant gets
-  // theirs straight away). Recurring tasks also run this when they are saved.
+  // The day's work (see daily.js), checked once per instance per day and whenever
+  // the people change (a new assistant gets their duties straight away).
   let dailyChecked = null;
   let dailyRun = null;
   api.use(async (req, _res, next) => {
@@ -115,9 +128,9 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
     // background rather than holding up the page.
     if (!dailyRun) {
       dailyRun = background('Creating recurring work', async () => {
-        await ensureWeeklyDuties(db);
-        await ensureRecurring(db);
+        await dailyWork(db);
         dailyChecked = key;
+        await dispatchPushes();
       }).finally(() => (dailyRun = null));
       // Only the request that started it waits, and not for long.
       await Promise.race([dailyRun, new Promise((r) => setTimeout(r, 4000).unref?.())]);
@@ -132,6 +145,8 @@ export function createApp({ db, secret, staticDir, mailer = createMailer({}), ap
   });
   api.use(trackChanges(db));
   api.use('/usage', usageRoutes(ctx));
+  api.use('/push', pushRoutes(ctx));
+  api.use('/duties', dutyRoutes(ctx));
   api.use('/users', userRoutes(ctx));
   api.use('/projects', projectRoutes(ctx));
   api.use('/tasks', taskRoutes(ctx));

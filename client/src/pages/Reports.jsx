@@ -5,7 +5,7 @@ import { useApp } from '../context.jsx';
 import { DeptTag, Progress, Spinner } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 
-const STATUS_COLORS = { todo: '#94a3b8', in_progress: '#3b82f6', blocked: '#ef4444', in_review: '#a855f7', done: '#22c55e' };
+const STATUS_COLORS = { todo: '#94a3b8', in_progress: '#3b82f6', blocked: '#ef4444', in_review: '#a855f7', done: '#22c55e', missed: '#b45309' };
 const PRIORITY_COLORS = { urgent: '#dc2626', high: '#f97316', medium: '#eab308', low: '#94a3b8' };
 
 function Bars({ data, colors, labels }) {
@@ -85,6 +85,7 @@ function People() {
     api.get('/dashboard/kpis', { days }).then(setData).catch(() => setData({ people: [] }));
   }, [days, version]);
   const hasCalls = data?.people.some((p) => p.calls);
+  const hasMissed = data?.people.some((p) => p.missed);
   const hasComplaints = data?.people.some((p) => p.complaints_closed);
   return (
     <div className="page">
@@ -118,6 +119,7 @@ function People() {
                   <th>{t('rep.avgDays')}</th>
                   <th>{t('rep.openNow')}</th>
                   <th>{t('rep.lateNow')}</th>
+                  {hasMissed && <th>{t('rep.missed')}</th>}
                   {hasCalls && <th>{t('rep.reach')}</th>}
                   {hasComplaints && <th>{t('rep.complaintHours')}</th>}
                 </tr>
@@ -136,6 +138,7 @@ function People() {
                     <td>{p.avg_days ?? '—'}</td>
                     <td>{p.open}</td>
                     <td className={p.overdue ? 'kpi bad' : ''}>{p.overdue}</td>
+                    {hasMissed && <td className={p.missed ? 'kpi bad' : ''}>{p.missed}</td>}
                     {hasCalls && <td className={`kpi ${pctClass(p.reach_pct)}`}>{p.calls ? `${p.reach_pct}% (${p.calls})` : '—'}</td>}
                     {hasComplaints && <td>{p.complaint_hours != null ? t('rep.hoursN', { n: p.complaint_hours }) : '—'}</td>}
                   </tr>

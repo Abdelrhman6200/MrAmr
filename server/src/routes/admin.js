@@ -28,6 +28,7 @@ const BACKUP_TABLES = [
   'sops',
   'delegations',
   'recurring_tasks',
+  'weekly_skips',
   'students',
   'assessments',
   'marks',
@@ -39,7 +40,8 @@ const BACKUP_TABLES = [
   'platform_stats',
   'platform_progress',
 ];
-// Not in the backup: attachments (files can be large; download them from their tasks).
+// Not in the backup: attachments (files can be large; download them from their tasks)
+// and the devices alerts go to (each turns them on again).
 
 const safeJson = (s) => {
   try {

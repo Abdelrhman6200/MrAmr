@@ -11,6 +11,7 @@ import { corsOrigins } from '../server/src/config.js';
 import { bootstrap } from '../server/src/bootstrap.js';
 import { createMailer } from '../server/src/mail.js';
 import { background } from '../server/src/background.js';
+import { createPusher } from '../server/src/push.js';
 import { autoLoadSample, removeDemoData } from '../server/src/seed.js';
 
 const sampleWanted = process.env.SAMPLE_DATA === '1';
@@ -64,11 +65,18 @@ async function init() {
   // any already loaded is removed, once. In the background: requests don't wait.
   if (sampleWanted) background('Loading the sample data', () => autoLoadSample(db, process.env.ADMIN_EMAIL));
   else background('Removing the sample data', () => removeDemoData(db));
+  const appUrl = process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null);
+  const [secret, pusher] = await Promise.all([
+    process.env.AUTH_SECRET || storedSecret(db, 'auth'),
+    // Phone alerts are an extra: a problem with them must not stop the app.
+    createPusher(db, appUrl).catch((err) => (console.error('Phone alerts are off:', err.message), null)),
+  ]);
   return createApp({
     db,
-    secret: process.env.AUTH_SECRET || (await storedSecret(db, 'auth')),
+    secret,
     mailer: createMailer(),
-    appUrl: process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null),
+    pusher,
+    appUrl,
     corsOrigins: corsOrigins(),
     cronSecret: process.env.CRON_SECRET,
     autoSample: sampleWanted,

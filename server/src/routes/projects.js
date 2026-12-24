@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
-import { DEPARTMENTS, PROJECT_STATUSES, departmentOf, isManagerRole, keys } from '../meta.js';
+import { CLOSED, DEPARTMENTS, PROJECT_STATUSES, departmentOf, isManagerRole, keys } from '../meta.js';
 import { localDate } from '../time.js';
 
 const PROJECT_COLORS = ['#16a34a', '#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#f97316', '#ec4899', '#8b5cf6', '#eab308'];
@@ -10,7 +10,7 @@ const SELECT = `
   SELECT p.*, o.name AS owner_name,
     (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS task_count,
     (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') AS done_count,
-    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status != 'done' AND t.due_date < ?) AS overdue_count
+    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status NOT IN ${CLOSED} AND t.due_date < ?) AS overdue_count
   FROM projects p JOIN users o ON o.id = p.owner_id`;
 
 export default function projectRoutes({ db, access }) {

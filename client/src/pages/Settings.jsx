@@ -3,6 +3,7 @@ import { api, setToken } from '../api.js';
 import { useApp } from '../context.jsx';
 import { Avatar, DeptTag } from '../components/ui.jsx';
 import { LanguageSwitch } from '../components/Layout.jsx';
+import { AlertsSetting } from '../components/PhoneAlerts.jsx';
 import { MyLeave } from './Leave.jsx';
 
 export default function Settings() {
@@ -75,6 +76,7 @@ export default function Settings() {
         <p className="muted">{t('settings.languageHint')}</p>
         <LanguageSwitch />
       </section>
+      <AlertsSetting />
       <section className="panel">
         <h2>{t('settings.emailNotif')}</h2>
         <label className="check">

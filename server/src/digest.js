@@ -1,5 +1,5 @@
 // The weekly summary: from Saturday, every manager and team leader gets one
-// notification about their team's last 7 days (done, on time, late now). As a
+// notification about their team's last 7 days (done, on time, missed, late now). As a
 // notification it shows in the app, and goes out by email like any
 // other. weekly_digests keeps it to one per person per week.
 import { isManagerRole } from './meta.js';
@@ -34,16 +34,19 @@ export async function sendWeeklyDigests(db, today) {
     const sum = (k) => team.reduce((n, p) => n + (p[k] || 0), 0);
     const withDates = team.filter((p) => p.on_time_pct != null);
     const onTime = withDates.length ? Math.round(withDates.reduce((n, p) => n + p.on_time_pct, 0) / withDates.length) : null;
-    const late = team.filter((p) => p.overdue > 0).sort((a, b) => b.overdue - a.overdue).slice(0, 3);
+    const behind = (p) => p.overdue + p.missed;
+    const late = team.filter(behind).sort((a, b) => behind(b) - behind(a)).slice(0, 3);
     const params = {
       done: sum('done'),
+      missed: sum('missed'),
       overdue: sum('overdue'),
       on_time: onTime ?? '—',
-      late: late.map((p) => `${p.name} (${p.overdue})`).join('، ') || '—',
+      late: late.map((p) => `${p.name} (${behind(p)})`).join('، ') || '—',
     };
-    await db.run("INSERT INTO notifications (user_id, type, message, link, params) VALUES (?, 'weekly_summary', ?, '/reports?tab=people', ?)", [
+    // (Summaries from before missed work was counted are of type weekly_summary.)
+    await db.run("INSERT INTO notifications (user_id, type, message, link, params) VALUES (?, 'weekly_recap', ?, '/reports?tab=people', ?)", [
       lead.id,
-      `Last week your team finished ${params.done} tasks (${params.on_time}% on time); ${params.overdue} are late now. Most late: ${params.late}`,
+      `Last week your team finished ${params.done} tasks (${params.on_time}% on time) and missed ${params.missed}; ${params.overdue} are late now. Furthest behind: ${params.late}`,
       JSON.stringify(params),
     ]);
     sent++;

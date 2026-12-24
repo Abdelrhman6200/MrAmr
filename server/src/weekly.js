@@ -1,10 +1,15 @@
-// Recurring weekly duties (meta WEEKLY_DUTIES): each week, everyone in those roles
-// gets one task with the week's checklist, due on Friday and reviewed by their
-// manager. Safe to call often and from several instances: a unique index on
-// (assignee_id, weekly_key) keeps it to one task per person per week.
-import { WEEKLY_DUTIES, isManagerRole } from './meta.js';
-import { localDate } from './time.js';
+// Recurring weekly duties: each week, everyone in the roles below gets one task
+// with the week's checklist, due on Friday and reviewed by their manager. Safe to
+// call often and from several instances: a unique index on (assignee_id,
+// weekly_key) keeps it to one task per person per week.
+//
+// Two kinds of role have one: those in meta WEEKLY_DUTIES (the assistants), and
+// any role a manager switched on from the SOPs page, whose checklist is the
+// "every week" part of the role's own SOP (see weeklyRoles).
+import { ROLES, WEEKLY_DUTIES, isManagerRole } from './meta.js';
+import { localDate, nowUtc } from './time.js';
 import { translate } from '../../client/src/i18n.js';
+import { roleSopFor } from '../../client/src/roleSops.js';
 
 const shift = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
 
@@ -14,28 +19,54 @@ export function weekStart(today = localDate()) {
   return shift(today, -((weekday + 1) % 7));
 }
 
+// Roles switched on from the SOPs page, and the first week each one is for. Kept
+// in app_state as "weekly:<role>" = that Saturday as a number (20261226).
+export async function weeklyRoles(q) {
+  const rows = await q.all("SELECT key, value FROM app_state WHERE key LIKE 'weekly:%' AND value > 0");
+  return Object.fromEntries(
+    rows.map((r) => [r.key.slice(7), String(r.value).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')]).filter(([role]) => ROLES[role] && !WEEKLY_DUTIES[role]),
+  );
+}
+
+// Switched on by Sunday, a role starts this week; later than that, next Saturday
+// (nobody gets a week's list with a day or two left to do it).
+export function firstWeek(today = localDate()) {
+  const week = weekStart(today);
+  return today <= shift(week, 1) ? week : shift(week, 7);
+}
+
+export const setWeeklyRole = (q, role, week) =>
+  q.run('INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [`weekly:${role}`, week ? Number(week.replaceAll('-', '')) : 0]);
+
 export async function ensureWeeklyDuties(db, week = weekStart()) {
-  const roles = Object.keys(WEEKLY_DUTIES);
+  const started = Object.entries(await weeklyRoles(db)).filter(([, from]) => from <= week).map(([role]) => role);
+  const roles = [...Object.keys(WEEKLY_DUTIES), ...started];
   const people = await db.all(
     `SELECT u.id, u.name, u.role, u.language, u.manager_id, (SELECT role FROM users WHERE id = u.manager_id) AS manager_role FROM users u
      WHERE u.active = 1 AND u.role = ANY(?::text[])
-       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.assignee_id = u.id AND t.weekly_key = ?)`,
-    [roles, week],
+       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.assignee_id = u.id AND t.weekly_key = ?)
+       AND NOT EXISTS (SELECT 1 FROM weekly_skips s WHERE s.user_id = u.id AND s.week = ?)`,
+    [roles, week, week],
   );
   if (!people.length) return 0;
+  const custom = started.length
+    ? Object.fromEntries((await db.all("SELECT type, steps FROM sops WHERE type LIKE 'role:%'")).map((r) => [r.type, JSON.parse(r.steps)]))
+    : {};
+  const itemsFor = (role, lang) => (WEEKLY_DUTIES[role] ? WEEKLY_DUTIES[role].map((key) => translate(lang, key)) : roleSopFor(role, lang, custom).weekly);
   let created = 0;
   await db.tx(async (tx) => {
     for (const u of people) {
       const lang = u.language === 'ar' ? 'ar' : 'en';
+      const items = itemsFor(u.role, lang);
+      if (!items.length) continue; // the role's SOP has nothing weekly
       const title = translate(lang, 'weekly.title', { date: week });
       const task = await tx.get(
         `INSERT INTO tasks (title, description, type, priority, assignee_id, reporter_id, reviewer_id, start_date, due_date, weekly_key)
          VALUES (?, ?, 'weekly_duties', 'high', ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`,
-        [title, translate(lang, 'weekly.description'), u.id, u.manager_id ?? u.id, isManagerRole(u.manager_role) ? u.manager_id : null, week, shift(week, 6), week],
+        [title, translate(lang, WEEKLY_DUTIES[u.role] ? 'weekly.description' : 'weekly.roleDescription'), u.id, u.manager_id ?? u.id, isManagerRole(u.manager_role) ? u.manager_id : null, week, shift(week, 6), week],
       );
       if (!task) continue; // another instance got there first
       created++;
-      const items = WEEKLY_DUTIES[u.role].map((key) => translate(lang, key));
       // Every weekly duty is required before the task can go to review.
       await tx.run(
         'INSERT INTO checklist_items (task_id, text, required, position) SELECT ?, text, 1, pos - 1 FROM unnest(?::text[]) WITH ORDINALITY AS i(text, pos)',
@@ -51,6 +82,35 @@ export async function ensureWeeklyDuties(db, week = weekStart()) {
     }
   });
   return created;
+}
+
+// Weekly duties go to the person's manager for review. Ones created before they
+// had a manager get theirs now, so nobody approves (or deletes) their own.
+export async function assignDutyReviewers(db) {
+  const managers = Object.keys(ROLES).filter(isManagerRole);
+  const { rowCount } = await db.run(
+    `UPDATE tasks t SET reviewer_id = m.id, reporter_id = CASE WHEN t.reporter_id = t.assignee_id THEN m.id ELSE t.reporter_id END
+     FROM users u JOIN users m ON m.id = u.manager_id AND m.active = 1 AND m.role = ANY(?::text[])
+     WHERE u.id = t.assignee_id AND t.weekly_key IS NOT NULL AND t.reviewer_id IS NULL AND t.status NOT IN ('done', 'in_review')`,
+    [managers],
+  );
+  return rowCount;
+}
+
+// Repeating work left unfinished when its period ends is marked missed instead of
+// staying overdue for ever: weekly duties once the week is over, recurring tasks
+// once the next one exists. Work in review, or blocked (its manager was told), is
+// left alone. Missed work can still be finished late.
+export async function markMissed(db, today = localDate()) {
+  const now = nowUtc();
+  const { rowCount } = await db.run(
+    `UPDATE tasks t SET status = 'missed', missed_at = ?, updated_at = ?
+     WHERE t.missed_at IS NULL AND t.status IN ('todo', 'in_progress') AND t.due_date < ?
+       AND ((t.weekly_key IS NOT NULL AND t.weekly_key < ?)
+         OR (t.recurring_id IS NOT NULL AND EXISTS (SELECT 1 FROM tasks n WHERE n.recurring_id = t.recurring_id AND n.recur_key > t.recur_key)))`,
+    [now, now, today, weekStart(today)],
+  );
+  return rowCount;
 }
 
 // ---- recurring tasks --------------------------------------------------------

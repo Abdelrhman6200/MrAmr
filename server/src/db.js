@@ -10,7 +10,7 @@
 const NOW = "to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')";
 
 // Bump when the schema below changes; startup re-applies it once.
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -487,6 +487,41 @@ CREATE TABLE IF NOT EXISTS usage_log (
 );
 CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_log(user_id, created_at);
+
+-- Added in schema 15 ----------------------------------------------------------
+
+-- When repeating work was marked missed. It is only ever marked once: a manager
+-- who reopens it isn't overruled the next day.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS missed_at TEXT;
+
+-- A week's duties a manager deleted for someone, so they aren't created again.
+CREATE TABLE IF NOT EXISTS weekly_skips (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  week TEXT NOT NULL,
+  PRIMARY KEY (user_id, week)
+);
+
+-- Reminders already sent, so several server instances never send one twice.
+CREATE TABLE IF NOT EXISTS task_reminders (
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  sent_at TEXT NOT NULL DEFAULT ${NOW},
+  PRIMARY KEY (task_id, kind)
+);
+
+-- Phones and browsers that asked for alerts (Web Push), one row per device.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  device TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ${NOW}
+);
+CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pushed INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_notifications_pushed ON notifications(created_at) WHERE pushed = 0;
 `;
 
 // Turns `?` placeholders into $1, $2 … (ignoring any inside quoted strings).
@@ -742,13 +777,13 @@ export async function readCounter(q, key) {
 }
 
 // A random secret generated once and shared by every server instance.
-export async function storedSecret(db, key) {
+export async function storedSecret(db, key, make) {
   const { randomBytes } = await import('node:crypto');
   // One round trip: insert if missing, and return whichever value is stored.
   const row = await db.get(
     `INSERT INTO app_secrets (key, value) VALUES (?, ?)
      ON CONFLICT (key) DO UPDATE SET value = app_secrets.value RETURNING value`,
-    [key, randomBytes(32).toString('hex')],
+    [key, make ? make() : randomBytes(32).toString('hex')],
   );
   return row.value;
 }

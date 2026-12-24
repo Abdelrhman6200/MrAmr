@@ -173,7 +173,12 @@ export function makeAccess(db) {
     return managesTaskProject(user, task);
   }
 
+  // Weekly duties belong to the person's manager: they alone change or delete them.
+  // The person ticks the steps and sends them for review.
+  const managesDuty = (user, task) => seesAll(user) || reportsOf(user.id).has(task.assignee_id);
+
   async function canDeleteTask(user, task) {
+    if (task.weekly_key) return managesDuty(user, task);
     if (seesAll(user) || task.reporter_id === user.id || reportsOf(user.id).has(task.reporter_id)) return true;
     return managesTaskProject(user, task);
   }
@@ -256,6 +261,7 @@ export function makeAccess(db) {
     canViewTask,
     canEditTask,
     canDeleteTask,
+    managesDuty,
     canReviewTask,
     canChangeReviewer,
     assignableIds,

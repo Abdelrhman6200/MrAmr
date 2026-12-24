@@ -56,7 +56,12 @@ export const STATUSES = [
   { key: 'blocked', label: 'Blocked' },
   { key: 'in_review', label: 'In Review' },
   { key: 'done', label: 'Done' },
+  // Set by the app, never picked: repeating work whose period ended unfinished (weekly.js).
+  { key: 'missed', label: 'Missed', system: true },
 ];
+
+// SQL lists: `status NOT IN ${CLOSED}` is work still to do.
+export const CLOSED = "('done', 'missed')";
 
 export const PRIORITIES = [
   { key: 'urgent', label: 'Urgent', weight: 4 },

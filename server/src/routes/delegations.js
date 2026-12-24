@@ -3,7 +3,7 @@
 // absent person's open work over to someone else.
 import { Router } from 'express';
 import { badRequest, forbidden, idParam, notFound, optionalId } from '../http.js';
-import { CALL_STATUSES, isManagerRole } from '../meta.js';
+import { CALL_STATUSES, CLOSED, isManagerRole } from '../meta.js';
 import { localDate, nowUtc } from '../time.js';
 import { audit } from '../audit.js';
 
@@ -109,7 +109,8 @@ export default function delegationRoutes({ db, access }) {
     const moved = await db.tx(async (tx) => {
       const now = nowUtc();
       const tasks = withTasks
-        ? await tx.all("UPDATE tasks SET assignee_id = ?, updated_at = ? WHERE assignee_id = ? AND status <> 'done' RETURNING id, project_id, title", [toId, now, fromId])
+        ? // Weekly duties are personal (the other person has their own), so they stay.
+          await tx.all(`UPDATE tasks SET assignee_id = ?, updated_at = ? WHERE assignee_id = ? AND weekly_key IS NULL AND status NOT IN ${CLOSED} RETURNING id, project_id, title`, [toId, now, fromId])
         : [];
       if (tasks.length) {
         await tx.run(
@@ -136,7 +137,7 @@ export default function delegationRoutes({ db, access }) {
     const id = idParam(req.params.userId);
     if (!access.managesUser(req.user, id)) throw forbidden();
     const row = await db.get(
-      `SELECT (SELECT COUNT(*) FROM tasks WHERE assignee_id = ? AND status <> 'done')::int AS tasks,
+      `SELECT (SELECT COUNT(*) FROM tasks WHERE assignee_id = ? AND weekly_key IS NULL AND status NOT IN ${CLOSED})::int AS tasks,
               (SELECT COUNT(*) FROM calls WHERE assignee_id = ? AND status = ANY(?::text[]))::int AS calls`,
       [id, id, OPEN_CALLS],
     );

@@ -104,7 +104,7 @@ test('performance per person, and one weekly summary per manager', async () => {
   const first = await sendWeeklyDigests(db, localDate());
   assert.ok(first > 0);
   assert.equal(await sendWeeklyDigests(db, localDate()), 0, 'once a week');
-  const note = (await head.call('GET', '/notifications')).body.items.find((n) => n.type === 'weekly_summary');
+  const note = (await head.call('GET', '/notifications')).body.items.find((n) => n.type === 'weekly_recap');
   assert.ok(note.params.done >= 1);
-  assert.ok(!(await agent.call('GET', '/notifications')).body.items.some((n) => n.type === 'weekly_summary'), 'only people with a team');
+  assert.ok(!(await agent.call('GET', '/notifications')).body.items.some((n) => n.type === 'weekly_recap'), 'only people with a team');
 });

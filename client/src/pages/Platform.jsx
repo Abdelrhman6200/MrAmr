@@ -4,7 +4,7 @@ import { isLeadershipUser, useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
 import { TaskTable } from '../components/TaskViews.jsx';
 import Analytics from './PlatformAnalytics.jsx';
-import { Avatar, Empty, Modal, Spinner, StatusPill, TrackPicker, TrackTag, UserSelect, formatDate, isOverdue, todayISO, useTaskDialog } from '../components/ui.jsx';
+import { Avatar, Empty, Modal, Spinner, StatusPill, TrackPicker, TrackTag, UserSelect, formatDate, isClosed, isOverdue, todayISO, useTaskDialog } from '../components/ui.jsx';
 
 // The online platform in one place, one tab per kind of work. The schedule is
 // the publishing timeline: content uploads and the exams that go live.
@@ -42,7 +42,7 @@ export default function Platform() {
     if (!tasks) return null;
     const today = todayISO();
     const weekAgo = addDays(today, -7);
-    const open = tasks.filter((x) => x.status !== 'done');
+    const open = tasks.filter((x) => !isClosed(x));
     return {
       open: open.length,
       late: open.filter(isOverdue).length,

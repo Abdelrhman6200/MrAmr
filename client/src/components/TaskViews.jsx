@@ -76,11 +76,14 @@ export function Board({ tasks, onChanged, newTaskDefaults = {} }) {
     <div className="board">
       {meta.statuses.map((s) => {
         const col = tasks.filter((t) => t.status === s.key);
+        // A column the app fills itself (missed): shown when it has something, and nothing is dropped in it.
+        if (s.system && !col.length) return null;
         return (
           <div
             key={s.key}
             className={`column ${over === s.key ? 'over' : ''}`}
             onDragOver={(e) => {
+              if (s.system) return;
               e.preventDefault();
               setOver(s.key);
             }}
@@ -90,7 +93,7 @@ export function Board({ tasks, onChanged, newTaskDefaults = {} }) {
             <div className="column-head">
               <StatusPill status={s.key} />
               <span className="count">{col.length}</span>
-              {s.key !== 'done' && s.key !== 'in_review' && (
+              {!s.system && s.key !== 'done' && s.key !== 'in_review' && (
                 <button className="icon-btn sm" title={t('tasks.addTask')} onClick={() => create({ ...newTaskDefaults, status: s.key })}>
                   +
                 </button>

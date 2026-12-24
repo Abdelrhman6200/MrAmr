@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useApp } from '../context.jsx';
-import { Avatar, Modal, PriorityTag, StatusPill, TrackPicker, TrackTag, TypeOptions, TypeTag, UserSelect, isOverdue, timeAgo, useSops, useTaskDialog } from './ui.jsx';
+import { Avatar, Modal, PriorityTag, StatusPill, TrackPicker, TrackTag, TypeOptions, TypeTag, UserSelect, isClosed, isOverdue, timeAgo, useSops, useTaskDialog } from './ui.jsx';
 import { sopFor } from '../sops.js';
 import Icon from './Icon.jsx';
 
@@ -168,6 +168,8 @@ export default function TaskDetail({ id }) {
   // A task with an empty checklist can take its type's SOP steps in one go.
   const addSop = () => api.post(`/tasks/${task.id}/checklist/sop`).then(refresh, failed);
   const sop = sops && sopFor(task.type, lang, sops);
+  // The "weekly duties" SOP describes the assistants' list; other roles have their own.
+  const otherDuties = task.weekly_key && task.assignee_role !== 'assistant';
   const requiredLeft = task.checklist.filter((c) => c.required && !c.done).length;
 
   const remove = async () => {
@@ -178,7 +180,8 @@ export default function TaskDetail({ id }) {
     refresh();
   };
 
-  const ro = !task.can_edit;
+  // Someone's own weekly duties: they tick the steps and move the status, nothing else.
+  const ro = !task.can_edit || task.duty_locked;
   // Include the current assignee even if they're outside the assignable set.
   const assigneeOptions = assignable.some((u) => u.id === task.assignee_id) || !task.assignee_id ? assignable : [...assignable, users.find((u) => u.id === task.assignee_id)].filter(Boolean);
   // Only managers review; a task made before that rule keeps its current reviewer.
@@ -186,7 +189,7 @@ export default function TaskDetail({ id }) {
     !task.reviewer_id || reviewers.some((u) => u.id === task.reviewer_id)
       ? reviewers
       : [...reviewers, { id: task.reviewer_id, name: task.reviewer_name, role: users.find((u) => u.id === task.reviewer_id)?.role }];
-  const statusOptions = meta.statuses.filter((s) => !(s.key === 'done' && task.reviewer_id && !task.can_review && task.status !== 'done'));
+  const statusOptions = meta.statuses.filter((s) => (!s.system || s.key === task.status) && !(s.key === 'done' && task.reviewer_id && !task.can_review && task.status !== 'done'));
 
   return (
     <Modal title={t('task.heading', { id: task.id })} onClose={close} wide>
@@ -222,6 +225,8 @@ export default function TaskDetail({ id }) {
               ))}
           </div>
 
+          {task.status === 'missed' && <div className="alert warning">{t('duty.missedNote')}</div>}
+          {task.duty_locked && !isClosed(task) && task.status !== 'in_review' && <div className="alert info">{t('duty.locked')}</div>}
           {task.status === 'in_review' && task.can_review && <ReviewBox task={task} onDone={refresh} />}
           {task.status === 'in_review' && !task.can_review && (
             <div className="alert info">{t('task.waitingFor', { name: task.reviewer_name })}</div>
@@ -245,7 +250,7 @@ export default function TaskDetail({ id }) {
               {t('tasks.checklist')} {task.checklist.length > 0 && <span className="muted">{task.checklist.filter((c) => c.done).length}/{task.checklist.length}</span>}
               {requiredLeft > 0 && task.status !== 'done' && <span className="req-left">{t('sop.requiredLeft', { n: requiredLeft })}</span>}
             </h4>
-            {sop && sop.steps.length > 0 && (
+            {sop && sop.steps.length > 0 && !otherDuties && (
               <div className="sop-hint">
                 <Icon name="checklist" size={15} />
                 <div>
@@ -272,8 +277,8 @@ export default function TaskDetail({ id }) {
                     <input
                       type="checkbox"
                       checked={c.done}
-                      disabled={ro}
-                      onChange={(e) => api.patch(`/tasks/${task.id}/checklist/${c.id}`, { done: e.target.checked }).then(refresh)}
+                      disabled={!task.can_edit}
+                      onChange={(e) => api.patch(`/tasks/${task.id}/checklist/${c.id}`, { done: e.target.checked }).then(refresh, failed)}
                     />
                     {c.text}
                     {c.required && <span className="req-badge">{t('sop.required')}</span>}
@@ -352,7 +357,7 @@ export default function TaskDetail({ id }) {
 
         <aside className="task-side">
           <Field label={t('form.status')}>
-            <select value={task.status} disabled={ro} onChange={(e) => update({ status: e.target.value })}>
+            <select value={task.status} disabled={!task.can_edit} onChange={(e) => update({ status: e.target.value })}>
               {statusOptions.map((s) => (
                 <option key={s.key} value={s.key} disabled={s.key === 'in_review' && !task.reviewer_id}>
                   {statusLabel(s.key)}
@@ -427,7 +432,7 @@ export default function TaskDetail({ id }) {
             <div>{timeAgo(task.created_at)}</div>
             {task.completed_at && <div>{t('task.completedAgo', { when: timeAgo(task.completed_at) })}</div>}
           </div>
-          {ro && <div className="alert info sm">{t('task.readOnly')}</div>}
+          {!task.can_edit && <div className="alert info sm">{t('task.readOnly')}</div>}
           {task.can_delete && (
             <button className="btn danger block" onClick={remove}>
               {t('task.delete')}

@@ -140,8 +140,11 @@ export const todayISO = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+// Finished, or its time ended (repeating work marked missed): nothing left to chase.
+export const isClosed = (task) => task.status === 'done' || task.status === 'missed';
+
 export function isOverdue(task) {
-  return task.status !== 'done' && task.due_date && task.due_date < todayISO();
+  return !isClosed(task) && task.due_date && task.due_date < todayISO();
 }
 
 export function formatDate(value) {
@@ -161,7 +164,7 @@ export function DueDate({ task }) {
   if (!task.due_date) return <span className="muted">—</span>;
   const overdue = isOverdue(task);
   const today = task.due_date === todayISO();
-  return <span className={`due ${overdue ? 'overdue' : ''} ${today && task.status !== 'done' ? 'today' : ''}`}>{today ? t('tasks.today') : formatDate(task.due_date)}</span>;
+  return <span className={`due ${overdue ? 'overdue' : ''} ${today && !isClosed(task) ? 'today' : ''}`}>{today ? t('tasks.today') : formatDate(task.due_date)}</span>;
 }
 
 export function timeAgo(ts) {

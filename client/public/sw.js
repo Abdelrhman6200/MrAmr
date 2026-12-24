@@ -2,6 +2,7 @@
 // - Pages: the network first, the last saved copy of the app when offline.
 // - Built files (/assets/…, named by their contents): saved the first time.
 // - The API is never cached: the data is always live.
+// It also shows the alerts the server sends (server/src/push.js), even when the app is closed.
 const CACHE = 'taskflow-v1';
 
 self.addEventListener('install', (event) => {
@@ -50,4 +51,44 @@ self.addEventListener('fetch', (event) => {
       ),
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let alert = {};
+  try {
+    alert = event.data.json();
+  } catch {
+    /* shown with the default text */
+  }
+  event.waitUntil(
+    self.registration.showNotification(alert.title || 'TaskFlow', {
+      body: alert.body || '',
+      tag: alert.tag,
+      lang: alert.lang,
+      dir: alert.dir || 'auto',
+      icon: '/icon-192.png',
+      badge: '/badge-96.png',
+      data: { url: alert.url || '/' },
+    }),
+  );
+});
+
+// Opens what the alert is about, in the app's window if there is one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+      for (const w of windows) {
+        try {
+          await w.navigate(url.href);
+          return await w.focus();
+        } catch {
+          /* try the next one, or open a new window */
+        }
+      }
+      return self.clients.openWindow(url.href);
+    }),
+  );
 });
