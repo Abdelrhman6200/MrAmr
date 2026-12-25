@@ -6,6 +6,7 @@ import { Avatar, DeptTag, Modal, UserSelect, formatDateTime, timeAgo } from '../
 import { DICTS } from '../i18n.js';
 import { download, readSpreadsheet, toCsv } from '../sheet.js';
 import Icon from '../components/Icon.jsx';
+import GivenPasswords from '../components/GivenPasswords.jsx';
 
 const COLUMN_GUESSES = {
   name: [/^name$/i, /full.?name/i, /الاسم/, /اسم/, /name/i],
@@ -481,6 +482,7 @@ export default function Users() {
           </button>
         </div>
       </div>
+      <GivenPasswords manage />
       <div className="filters">
         <input className="search" placeholder={t('users.search')} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>

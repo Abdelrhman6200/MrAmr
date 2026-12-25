@@ -3481,6 +3481,79 @@ html[dir='rtl'] .gather-chip {
   width: auto;
 }
 
+/* Weekly lists to approve, and who still has the password they were given */
+.list-reviews ul,
+.given-passwords ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list-reviews li + li,
+.given-passwords li + li {
+  border-top: 1px solid var(--border);
+}
+.list-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+}
+.list-who {
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.list-who:hover {
+  background: var(--surface-2);
+}
+.list-who b,
+.list-who .muted {
+  display: block;
+}
+.list-who .muted svg {
+  display: inline-block;
+  vertical-align: -2px;
+}
+.list-note {
+  display: grid;
+  gap: 8px;
+  padding: 0 0 12px;
+}
+.given-passwords li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.given-passwords summary {
+  margin-top: 10px;
+  min-height: 32px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.given-date {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.given-date input {
+  width: auto;
+}
+
 /* Weekly duties on the home page: big rows to tap, on a phone above all */
 .duty-card {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
@@ -3531,7 +3604,7 @@ html[dir='rtl'] .gather-chip {
   cursor: default;
 }
 .duty-card .alert {
-  margin-top: 10px;
+  margin: 10px 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3632,7 +3705,9 @@ p.weekly-list {
     flex: 1;
     justify-content: center;
   }
-  .team-duties .duty-head {
+  .team-duties .duty-head,
+  .list-reviews .duty-head,
+  .given-passwords .duty-head {
     flex-direction: column;
   }
 }

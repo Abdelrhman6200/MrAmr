@@ -6,7 +6,8 @@ import { ActivityText } from '../components/TaskDetail.jsx';
 import { TaskCard } from '../components/TaskViews.jsx';
 import { Avatar, Empty, formatDate, timeAgo, todayISO, Spinner } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
-import { MyDuties, TeamDuties } from '../components/Duties.jsx';
+import { ListReviews, MyDuties, TeamDuties } from '../components/Duties.jsx';
+import GivenPasswords from '../components/GivenPasswords.jsx';
 import { AlertsCard } from '../components/PhoneAlerts.jsx';
 
 function Stat({ label, value, tone, to, icon }) {
@@ -53,6 +54,8 @@ export default function Dashboard() {
 
   if (!data) return <Spinner />;
   const upcoming = data.upcoming.filter((x) => !data.duties.some((d) => d.id === x.id));
+  const lists = data.reviewQueue.filter((x) => x.weekly_key);
+  const reviews = data.reviewQueue.filter((x) => !x.weekly_key);
   const c = data.counts;
   const open = (c.todo || 0) + (c.in_progress || 0) + (c.blocked || 0) + (c.in_review || 0);
   const hour = new Date().getHours();
@@ -104,12 +107,14 @@ export default function Dashboard() {
       </div>
 
       <div className="dash-grid">
+        <ListReviews lists={lists} />
         <TeamDuties />
-        {data.reviewQueue.length > 0 && (
+        <GivenPasswords />
+        {reviews.length > 0 && (
           <section className="panel">
             <h2>{t('dash.reviewQueue')}</h2>
             <div className="card-list">
-              {data.reviewQueue.map((t) => (
+              {reviews.map((t) => (
                 <TaskCard key={t.id} task={t} />
               ))}
             </div>

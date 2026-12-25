@@ -5,7 +5,7 @@ import { createLoginLimiter } from '../security.js';
 import { renderEmail } from '../mail.js';
 import { background } from '../background.js';
 import { translate } from '../../../client/src/i18n.js';
-import { checkNewPassword, createResetToken, findResetToken, isWeakPassword, setPassword } from '../passwords.js';
+import { checkNewPassword, createResetToken, findResetToken, isExpired, isWeakPassword, passwordDue, setPassword } from '../passwords.js';
 import { bump } from '../db.js';
 import { autoLoadSample } from '../seed.js';
 import { deviceOf, record } from '../usage.js';
@@ -22,6 +22,8 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
   const limiter = createLoginLimiter(db);
   // Stops "forgot password" from being used to flood someone's inbox.
   const resetLimiter = createLoginLimiter(db, { namespace: 'reset', maxPerAccount: 3, maxPerIp: 10 });
+  // Knowing the password isn't enough any more: it was given to them, and its time is up.
+  const expired = () => new HttpError(403, 'The password you were given has expired. Ask your manager for a new link.', 'password_expired');
   const canEmailResets = () => mailer.enabled && !!appUrl;
 
   r.post('/login', async (req, res) => {
@@ -43,7 +45,12 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
     await limiter.succeed(req.ip, email);
     // A password anyone could guess has to be replaced first (the demo accounts keep theirs).
     if (isWeakPassword(password, user.email) && !user.email.endsWith('@taskflow.local')) user.must_change_password = 1;
-    await db.run('UPDATE users SET last_seen_at = ?, must_change_password = ? WHERE id = ?', [nowUtc(), user.must_change_password, user.id]);
+    if (user.must_change_password) user.password_due ??= passwordDue();
+    if (await isExpired(db, user)) {
+      await record(db, { userId: user.id, kind: 'sign_in_failed', label: 'password expired', device });
+      throw expired();
+    }
+    await db.run('UPDATE users SET last_seen_at = ?, must_change_password = ?, password_due = ? WHERE id = ?', [nowUtc(), user.must_change_password, user.password_due, user.id]);
     await record(db, { userId: user.id, kind: 'sign_in', device });
     res.json({ token: signToken(user, secret), user: selfUser(user) });
   });
@@ -78,6 +85,7 @@ export default function authRoutes({ db, secret, mailer, appUrl, autoSample }) {
   r.post('/change-password', requireAuth(db, secret), async (req, res) => {
     const { currentPassword, newPassword } = req.body || {};
     if (!req.user.must_change_password && !verifyPassword(String(currentPassword || ''), req.user.password_hash)) throw badRequest('Current password is incorrect');
+    if (await isExpired(db, req.user)) throw expired(); // signed in before it ran out
     checkNewPassword(newPassword, { email: req.user.email, currentHash: req.user.password_hash });
     await setPassword(db, req.user.id, newPassword);
     res.json({ ok: true, token: signToken(await byId(req.user.id), secret) });

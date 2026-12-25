@@ -77,8 +77,8 @@ export function requireAuth(db, secret) {
 export function publicUser(u) {
   if (!u) return null;
   // last_seen_at is for leadership's Activity page, not for everyone's people lists.
-  // must_change_password would tell colleagues whose account still has its first password.
-  const { password_hash, session_version, last_seen_at, must_change_password, ...rest } = u;
+  // The last two would tell colleagues whose account still has the password it was given.
+  const { password_hash, session_version, last_seen_at, must_change_password, password_due, ...rest } = u;
   return { ...rest, active: !!rest.active, is_admin: !!rest.is_admin, email_notifications: rest.email_notifications !== 0 };
 }
 

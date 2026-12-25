@@ -10,7 +10,7 @@
 const NOW = "to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS')";
 
 // Bump when the schema below changes; startup re-applies it once.
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -532,6 +532,9 @@ CREATE INDEX IF NOT EXISTS idx_notifications_pushed ON notifications(created_at)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password INTEGER;
 UPDATE users SET must_change_password = CASE WHEN session_version = 0 AND email NOT LIKE '%@taskflow.local' THEN 1 ELSE 0 END WHERE must_change_password IS NULL;
 ALTER TABLE users ALTER COLUMN must_change_password SET DEFAULT 0;
+-- The last day a password someone else chose still works (see isExpired in passwords.js)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_due TEXT;
+UPDATE users SET password_due = to_char(now() + interval '7 days', 'YYYY-MM-DD') WHERE must_change_password = 1 AND password_due IS NULL;
 `;
 
 // Turns `?` placeholders into $1, $2 … (ignoring any inside quoted strings).

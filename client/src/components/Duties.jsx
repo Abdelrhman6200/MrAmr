@@ -20,6 +20,7 @@ function DutyCard({ task }) {
   const done = items.filter((i) => i.done).length;
   const closed = task.status === 'done' || task.status === 'in_review';
   const reviewed = task.reviewer_id && task.reviewer_id !== user.id;
+  const title = task.this_week ? t('duty.mine') : task.title;
 
   const set = (id, value) => setItems((list) => list.map((i) => (i.id === id ? { ...i, done: value } : i)));
   // Ticks at once; undone if the server can't save it.
@@ -45,10 +46,10 @@ function DutyCard({ task }) {
   };
 
   return (
-    <section className={`panel duty-card ${closed ? 'closed' : ''}`} aria-label={task.weekly_key ? t('duty.mine') : task.title}>
+    <section className={`panel duty-card ${closed ? 'closed' : ''}`} aria-label={title}>
       <div className="duty-head">
         <div className="grow">
-          <h2>{task.weekly_key ? t('duty.mine') : task.title}</h2>
+          <h2>{title}</h2>
           <div className="muted sm">
             {t('duty.due', { date: formatDate(task.due_date) })}
             {items.length > 0 && <> · {t('duty.progress', { done, total: items.length })}</>}
@@ -58,6 +59,11 @@ function DutyCard({ task }) {
           {t('duty.details')}
         </button>
       </div>
+      {task.sent_back && (
+        <div className="alert warning">
+          <Icon name="undo" size={16} /> <span>{t('duty.sentBack', { note: task.sent_back })}</span>
+        </div>
+      )}
       {items.length > 0 && <Progress value={done} total={items.length} />}
       {items.length > 0 && (
         <ul className="duty-steps">
@@ -90,6 +96,119 @@ function DutyCard({ task }) {
           <p className="muted sm duty-hint">{t('duty.tickAll', { total: items.length })}</p>
         ))}
     </section>
+  );
+}
+
+// For reviewers: every weekly list waiting for them, approved together or one by one.
+export function ListReviews({ lists }) {
+  const { t, notify, refresh } = useApp();
+  const [busy, setBusy] = useState(false);
+  if (!lists.length) return null;
+  const run = async (work) => {
+    setBusy(true);
+    try {
+      await work();
+      return true;
+    } catch (err) {
+      notify(err.message, 'error');
+      return false;
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+  const approve = (ids) =>
+    run(async () => {
+      const { approved } = await api.post('/tasks/approve', { ids });
+      notify(t('lists.approved', { n: approved }), 'success');
+    });
+  const sendBack = (id, comment) =>
+    run(async () => {
+      await api.post(`/tasks/${id}/review`, { decision: 'changes', comment });
+      notify(t('lists.sentBack'), 'success');
+    });
+  const approveAll = () => confirm(t('lists.confirmAll', { n: lists.length })) && approve(lists.map((l) => l.id));
+
+  return (
+    <section className="panel span-2 list-reviews">
+      <div className="duty-head">
+        <div className="grow">
+          <h2>{t('lists.title', { n: lists.length })}</h2>
+          <div className="muted sm">{t('lists.hint')}</div>
+        </div>
+        {lists.length > 1 && (
+          <button className="btn success" disabled={busy} onClick={approveAll}>
+            <Icon name="check" /> {t('lists.approveAll')}
+          </button>
+        )}
+      </div>
+      <ul>
+        {lists.map((l) => (
+          <ListRow key={l.id} list={l} busy={busy} onApprove={() => approve([l.id])} onSendBack={(note) => sendBack(l.id, note)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ListRow({ list, busy, onApprove, onSendBack }) {
+  const { t } = useApp();
+  const { open } = useTaskDialog();
+  const [note, setNote] = useState(null); // null: not sending it back
+  const submit = async (e) => {
+    e.preventDefault();
+    if (await onSendBack(note.trim())) setNote(null);
+  };
+  return (
+    <li>
+      <div className="list-row">
+        <button className="list-who" onClick={() => open(list.id)}>
+          <Avatar name={list.assignee_name} color={list.assignee_color} size={32} />
+          <span className="grow">
+            <b>{list.assignee_name}</b>
+            <span className="muted sm">
+              {t('lists.week', { date: formatDate(list.weekly_key) })} · {list.checklist_done}/{list.checklist_total}
+              {list.comment_count > 0 && (
+                <>
+                  {' '}
+                  · <Icon name="comment" size={13} /> {list.comment_count}
+                </>
+              )}
+              {list.attachment_count > 0 && (
+                <>
+                  {' '}
+                  · <Icon name="note" size={13} /> {t('lists.files', { n: list.attachment_count })}
+                </>
+              )}
+              {list.missed_at && <> · {t('lists.late')}</>}
+            </span>
+          </span>
+        </button>
+        {note === null && (
+          <div className="row gap-sm">
+            <button className="btn sm success" disabled={busy} onClick={onApprove}>
+              <Icon name="check" size={14} /> {t('task.approve')}
+            </button>
+            <button className="btn sm" disabled={busy} onClick={() => setNote('')}>
+              <Icon name="undo" size={14} /> {t('lists.sendBack')}
+            </button>
+          </div>
+        )}
+      </div>
+      {note !== null && (
+        <form className="list-note" onSubmit={submit}>
+          <textarea autoFocus required rows={2} aria-label={t('lists.why')} placeholder={t('lists.why')} value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="row gap-sm">
+            <button className="btn sm warn" disabled={busy || !note.trim()}>
+              {t('lists.sendBack')}
+            </button>
+            <button type="button" className="btn sm" onClick={() => setNote(null)}>
+              {t('common.cancel')}
+            </button>
+          </div>
+        </form>
+      )}
+    </li>
   );
 }
 

@@ -188,6 +188,43 @@ test('managers see their team’s week and remind whoever hasn’t finished, onc
   assert.equal((await notes(asst, 'duty_reminder')).length, 0, 'already sent theirs for review');
 });
 
+test('a reviewer approves the waiting lists together, or sends one back with time to fix it', async () => {
+  const [a, b] = [await signIn('assistant2@taskflow.local'), await signIn('assistant3@taskflow.local')];
+  const waiting = (who, weeksAgo) => pastDuty(who.user.id, shift(week, -7 * weeksAgo), 'in_review', { reviewer: head.user.id });
+  const [one, two, three] = [await waiting(a, 11), await waiting(b, 11), await waiting(a, 12)];
+  const queue = async () => (await head.call('GET', '/dashboard')).body.reviewQueue.map((t) => t.id);
+  const listed = await queue();
+  assert.ok([one, two, three].every((id) => listed.includes(id)));
+
+  // Only the reviewer (or someone above them), and only real choices.
+  assert.equal((await b.call('POST', '/tasks/approve', { ids: [one] })).status, 403);
+  assert.equal((await (await signIn('cs.head@taskflow.local')).call('POST', '/tasks/approve', { ids: [one, two] })).status, 403);
+  for (const ids of [undefined, [], ['x'], [0]]) assert.equal((await head.call('POST', '/tasks/approve', { ids })).status, 400);
+  assert.equal(await status(one), 'in_review');
+
+  // Sent back long after its week: on their home page with the reason, and not missed until the time is up.
+  assert.equal((await head.call('POST', `/tasks/${three}/review`, { decision: 'changes' })).status, 400, 'a reason is needed');
+  assert.equal((await head.call('POST', `/tasks/${three}/review`, { decision: 'changes', comment: 'Book 2 is missing' })).status, 200);
+  const back = (await a.call('GET', '/dashboard')).body.duties.find((d) => d.id === three);
+  assert.deepEqual([back.sent_back, back.this_week, back.due_date], ['Book 2 is missing', false, localDate(2)]);
+  await markMissed(db);
+  assert.equal(await status(three), 'in_progress');
+
+  // One already back with its owner is left out of the count.
+  assert.deepEqual((await head.call('POST', '/tasks/approve', { ids: [one, two, two, three] })).body, { approved: 2 });
+  assert.deepEqual([await status(one), await status(two), await status(three)], ['done', 'done', 'in_progress']);
+  assert.equal((await notes(a, 'approved')).filter((n) => n.task_id === one).length, 1);
+  assert.equal((await head.call('POST', '/tasks/approve', { ids: [one] })).body.approved, 0);
+
+  // Fixed and sent again: no longer marked as sent back. Left alone instead, it is missed.
+  assert.equal((await a.call('PATCH', `/tasks/${three}`, { status: 'in_review' })).status, 200);
+  assert.equal((await a.call('GET', '/dashboard')).body.duties.find((d) => d.id === three).sent_back, null);
+  await head.call('POST', `/tasks/${three}/review`, { decision: 'changes', comment: 'Still missing' });
+  await markMissed(db, localDate(3));
+  assert.equal(await status(three), 'missed');
+  await db.run('DELETE FROM tasks WHERE id = ANY(?::int[])', [[one, two, three]]);
+});
+
 test('reminders: the day before, and on Tuesday for duties not started', async () => {
   const me = await signIn('support1@taskflow.local');
   const { id } = (await ops.call('POST', '/tasks', { title: 'Call the centers', assignee_id: me.user.id, due_date: localDate(1) })).body;

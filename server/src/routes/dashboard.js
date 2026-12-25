@@ -48,17 +48,22 @@ export default function dashboardRoutes({ db, access }) {
          WHERE ${scope.sql} ORDER BY a.id DESC LIMIT 15`,
         scope.params,
       ),
-      // The checklists to tick from the home page: this week's duties, and
-      // repeating tasks due from today on.
+      // The checklists to tick from the home page: this week's duties, earlier ones
+      // sent back to fix, and repeating tasks due from today on.
       db.all(
-        `${TASK_SELECT} WHERE t.assignee_id = ? AND (t.weekly_key = ? OR (t.recurring_id IS NOT NULL AND t.due_date BETWEEN ? AND ?
+        `${TASK_SELECT} WHERE t.assignee_id = ? AND (t.weekly_key = ? OR (t.weekly_key IS NOT NULL AND t.status NOT IN ${CLOSED} AND t.due_date >= ?) OR (t.recurring_id IS NOT NULL AND t.due_date BETWEEN ? AND ?
            AND (t.status NOT IN ${CLOSED} OR t.due_date = ?))) ORDER BY t.weekly_key IS NULL, t.due_date, t.id LIMIT 10`,
-        [me.id, weekStart(today), today, localDate(6), today],
+        [me.id, weekStart(today), today, today, localDate(6), today],
       ),
     ]);
-    const steps = duties.length
-      ? await db.all('SELECT id, task_id, text, done FROM checklist_items WHERE task_id = ANY(?::int[]) ORDER BY position, id', [duties.map((t) => t.id)])
-      : [];
+    const dutyIds = duties.map((t) => t.id);
+    const [steps, sentBack] = dutyIds.length
+      ? await Promise.all([
+          db.all('SELECT id, task_id, text, done FROM checklist_items WHERE task_id = ANY(?::int[]) ORDER BY position, id', [dutyIds]),
+          // Why the reviewer sent it back, the latest time.
+          db.all("SELECT DISTINCT ON (task_id) task_id, detail FROM activity WHERE task_id = ANY(?::int[]) AND action = 'changes_requested' ORDER BY task_id, id DESC", [dutyIds]),
+        ])
+      : [[], []];
 
     res.json({
       counts: Object.fromEntries(mineCounts.map((c) => [c.status, c.n])),
@@ -68,7 +73,12 @@ export default function dashboardRoutes({ db, access }) {
       waitingOnOthers,
       team,
       activity,
-      duties: duties.map((t) => ({ ...t, checklist: steps.filter((s) => s.task_id === t.id).map((s) => ({ id: s.id, text: s.text, done: !!s.done })) })),
+      duties: duties.map((t) => ({
+        ...t,
+        this_week: t.weekly_key === weekStart(today),
+        sent_back: t.status === 'in_progress' ? (sentBack.find((s) => s.task_id === t.id)?.detail ?? null) : null,
+        checklist: steps.filter((s) => s.task_id === t.id).map((s) => ({ id: s.id, text: s.text, done: !!s.done })),
+      })),
     });
   });
 

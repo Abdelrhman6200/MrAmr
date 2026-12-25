@@ -4,8 +4,9 @@ import { createApp } from '../src/app.js';
 import { testDb } from './helpers.js';
 import { DEMO_PASSWORD } from '../src/seed.js';
 import { createMailer, dispatchNotificationEmails } from '../src/mail.js';
-import { isWeakPassword } from '../src/passwords.js';
+import { canExpire, isWeakPassword } from '../src/passwords.js';
 import { ensureSchema } from '../src/db.js';
+import { localDate } from '../src/time.js';
 
 const outbox = [];
 const fakeMailer = { enabled: true, send: async (msg) => outbox.push(msg) };
@@ -166,6 +167,73 @@ test('someone given a password chooses their own before anything else', async ()
   assert.equal((await call('POST', '/auth/reset', { token: link.body.token, password: 'chosen-by-rana' })).body.user.must_change_password, false);
 });
 
+test('a password someone was given works for a week, then they need a link', async () => {
+  const ops = await login('ops@taskflow.local');
+  const { body: omar } = await call('POST', '/users', { name: 'Omar Nabil', email: 'omar.n@example.com', role: 'instructor', password: 'given-by-ops' }, ops);
+  assert.ok(!('password_due' in omar), 'only the managers’ list shows it');
+  const signIn = () => call('POST', '/auth/login', { email: 'omar.n@example.com', password: 'given-by-ops' });
+  const due = (date) => db.run('UPDATE users SET password_due = ? WHERE id = ?', [date, omar.id]);
+  assert.equal((await db.get('SELECT password_due FROM users WHERE id = ?', [omar.id])).password_due, localDate(7));
+
+  await due(localDate());
+  const last = await signIn();
+  assert.equal(last.status, 200, 'still works on its last day');
+  await due(localDate(-1));
+  const late = await signIn();
+  assert.deepEqual([late.status, late.body.code, late.body.token], [403, 'password_expired', undefined]);
+  // Nor from a page left open since before.
+  assert.equal((await call('POST', '/auth/change-password', { newPassword: 'nile-boat-99' }, last.body.token)).body.code, 'password_expired');
+  assert.equal((await call('POST', '/auth/login', { email: 'omar.n@example.com', password: 'wrong-guess' })).status, 401, 'a wrong password says nothing about the account');
+
+  const link = await call('POST', `/users/${omar.id}/reset-link`, {}, ops);
+  assert.equal((await call('POST', '/auth/reset', { token: link.body.token, password: 'nile-boat-99' })).status, 200);
+  const back = await call('POST', '/auth/login', { email: 'omar.n@example.com', password: 'nile-boat-99' });
+  assert.deepEqual([back.status, back.body.user.must_change_password], [200, false]);
+  assert.equal((await db.get('SELECT password_due FROM users WHERE id = ?', [omar.id])).password_due, null);
+
+  // A new one from an admin starts another week.
+  await call('PATCH', `/users/${omar.id}`, { password: 'given-by-ops' }, ops);
+  assert.equal((await db.get('SELECT password_due FROM users WHERE id = ?', [omar.id])).password_due, localDate(7));
+});
+
+test('managers see who hasn’t chosen a password; admins can move the last day', async () => {
+  const ops = await login('ops@taskflow.local');
+  const boss = (await call('POST', '/auth/login', { email: 'academic.head@taskflow.local', password: DEMO_PASSWORD })).body;
+  const { body: mine } = await call('POST', '/users', { name: 'New Assistant', email: 'new.asst@example.com', role: 'assistant', manager_id: boss.user.id, password: 'given-by-ops' }, ops);
+  const { body: other } = await call('POST', '/users', { name: 'New Agent', email: 'new.agent@example.com', role: 'cs_member', password: 'given-by-ops' }, ops);
+  const list = async (token) => (await call('GET', '/users/passwords', null, token)).body;
+
+  const own = await list(boss.token);
+  assert.deepEqual(own.people.map((p) => p.id), [mine.id], 'their own team only');
+  assert.ok(own.total > 1);
+  assert.deepEqual(Object.keys(own.people[0]).sort(), ['avatar_color', 'due', 'expired', 'id', 'name', 'role']);
+  const all = await list(ops);
+  assert.ok([mine.id, other.id].every((id) => all.people.some((p) => p.id === id)));
+  assert.deepEqual(await list(await login('assistant1@taskflow.local')), { total: 0, people: [] });
+
+  const move = (due, token = ops) => call('PUT', '/users/passwords', { due }, token);
+  assert.equal((await move(localDate(3), boss.token)).status, 403);
+  for (const bad of [null, 'soon', localDate(-1), localDate(31)]) assert.equal((await move(bad)).status, 400, String(bad));
+  const moved = await move(localDate(3));
+  assert.ok(moved.body.people.filter((p) => p.due).every((p) => p.due === localDate(3)));
+  await db.run('UPDATE users SET password_due = ? WHERE id = ?', [localDate(-1), mine.id]);
+  assert.equal((await list(boss.token)).people[0].expired, true);
+  // More time lets them in again.
+  await move(localDate(1));
+  assert.equal((await call('POST', '/auth/login', { email: 'new.asst@example.com', password: 'given-by-ops' })).status, 200);
+});
+
+test('an admin’s given password only runs out if someone else could let them back in', () => {
+  const person = (id, role, must_change_password, extra = {}) => ({ id, role, active: 1, is_admin: 0, must_change_password, ...extra });
+  const [ceo, ops, admin, staff] = [person(1, 'ceo', 1), person(2, 'ops_manager', 1), person(3, 'sysops_manager', 1, { is_admin: 1 }), person(4, 'assistant', 1)];
+  const everyone = [ceo, ops, admin, staff];
+  assert.deepEqual(everyone.map((u) => canExpire(u, everyone)), [false, false, false, true]);
+  const chosen = everyone.map((u) => (u.id === 2 ? { ...u, must_change_password: 0 } : u));
+  assert.deepEqual([ceo, admin, staff].map((u) => canExpire(u, chosen)), [false, true, true], 'only another Head of Company can reset a Head of Company');
+  assert.equal(canExpire(ceo, [...chosen, person(5, 'ceo', 0)]), true);
+  assert.equal(canExpire(admin, [admin, { ...ops, must_change_password: 0, active: 0 }]), false);
+});
+
 test('an easy password has to be replaced at the next sign-in, except on the demo accounts', async () => {
   const { hashPassword } = await import('../src/auth.js');
   await db.run("INSERT INTO users (name, email, password_hash, role, avatar_color, session_version) VALUES ('Old', 'old@example.com', ?, 'instructor', '#000', 3)", [hashPassword('12345678')]);
@@ -185,6 +253,9 @@ test('accounts from before this: whoever never changed their password is asked t
   const flag = async (email) => (await db.get('SELECT must_change_password AS f FROM users WHERE email = ?', [email])).f;
   await upgrade();
   assert.deepEqual([await flag('never@example.com'), await flag('changed@example.com'), await flag('demo-old@taskflow.local')], [1, 0, 0]);
+  const due = async (email) => (await db.get('SELECT password_due AS d FROM users WHERE email = ?', [email])).d;
+  assert.match(await due('never@example.com'), /^\d{4}-\d\d-\d\d$/, 'they get a week too');
+  assert.ok((await due('never@example.com')) >= localDate(6) && (await due('changed@example.com')) === null);
   await db.run("UPDATE users SET must_change_password = 0 WHERE email = 'never@example.com'");
   await upgrade();
   assert.equal(await flag('never@example.com'), 0);

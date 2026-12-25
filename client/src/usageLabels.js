@@ -37,6 +37,7 @@ const ACTIONS = {
   'POST /tasks/:id/attachments': ['Attached a file to a task', 'أرفق ملفًا بمهمة'],
   'DELETE /tasks/:id/attachments/:fileId': ['Removed a file from a task', 'حذف ملفًا من مهمة'],
   'POST /tasks/:id/review': ['Reviewed a task', 'راجع مهمة'],
+  'POST /tasks/approve': ['Approved several lists', 'وافق على قوايم'],
   'POST /projects': ['Created a project', 'أنشأ مشروعًا'],
   'PATCH /projects/:id': ['Updated a project', 'عدّل مشروعًا'],
   'DELETE /projects/:id': ['Deleted a project', 'حذف مشروعًا'],
@@ -49,6 +50,7 @@ const ACTIONS = {
   'POST /users': ['Added a person', 'أضاف شخصًا'],
   'POST /users/import': ['Imported people from a sheet', 'استورد أشخاصًا من ملف'],
   'PATCH /users/:id': ['Updated a person', 'عدّل بيانات شخص'],
+  'PUT /users/passwords': ['Moved the date the old passwords stop working', 'غيّر معاد وقف كلمات السر القديمة'],
   'POST /users/:id/reset-link': ['Made a password reset link', 'عمل رابط تغيير كلمة السر'],
   'POST /auth/change-password': ['Changed their password', 'غيّر كلمة السر'],
   'POST /notifications/read-all': ['Marked all notifications read', 'علّم كل الإشعارات كمقروءة'],
@@ -71,7 +73,7 @@ const ACTIONS = {
 };
 
 const VERBS = { POST: ['Created', 'أضاف'], PUT: ['Saved', 'حفظ'], PATCH: ['Updated', 'عدّل'], DELETE: ['Deleted', 'حذف'] };
-const WHY = { 'wrong password': ['wrong password', 'كلمة سر غلط'], 'inactive account': ['account is inactive', 'الحساب موقوف'], 'password reset': ['after a password reset', 'بعد تغيير كلمة السر'] };
+const WHY = { 'wrong password': ['wrong password', 'كلمة سر غلط'], 'password expired': ['the password they were given has expired', 'كلمة السر القديمة انتهت'], 'inactive account': ['account is inactive', 'الحساب موقوف'], 'password reset': ['after a password reset', 'بعد تغيير كلمة السر'] };
 
 // The page a view label points at: "/team?tab=leave" → "the team chart (leave)".
 export function describePage(label, lang = 'en') {

@@ -29,6 +29,7 @@ export const TASK_SELECT = `
 // Attachments: hosting platforms cap a request at about 4.5 MB (Vercel).
 const MAX_FILE = 4 * 1024 * 1024;
 const MAX_FILES = 20;
+const REDO_DAYS = 2;
 
 export const PRIORITY_ORDER = `CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`;
 
@@ -483,6 +484,29 @@ export default function taskRoutes({ db, access }) {
   });
 
   // ---- review workflow ---------------------------------------------------
+  async function approve(tx, user, t, comment = '') {
+    const now = nowUtc();
+    const { rowCount } = await tx.run("UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ? AND status = 'in_review'", [now, now, t.id]);
+    if (!rowCount) return false; // someone else decided first
+    await log(tx, t, user.id, 'approved', comment);
+    for (const to of new Set([t.assignee_id, t.reporter_id])) await notify(tx, user, to, 'approved', `${user.name} approved "${t.title}"`, t.id, t.title);
+    return true;
+  }
+
+  // Several at once, from the home page. Any no longer waiting for review are left as they are.
+  r.post('/approve', async (req, res) => {
+    const ids = [...new Set(Array.isArray(req.body?.ids) ? req.body.ids : [])];
+    if (!ids.length || ids.length > 200 || !ids.every((id) => Number.isInteger(id) && id > 0)) throw badRequest('Choose what to approve');
+    const list = await db.all('SELECT * FROM tasks WHERE id = ANY(?::int[]) ORDER BY id', [ids]);
+    if (!list.every((t) => access.canReviewTask(req.user, t))) throw forbidden('Only the reviewer can approve this task');
+    const approved = await db.tx(async (tx) => {
+      let n = 0;
+      for (const t of list) if (await approve(tx, req.user, t)) n++;
+      return n;
+    });
+    res.json({ approved });
+  });
+
   r.post('/:id/review', async (req, res) => {
     const t = await loadVisible(req);
     if (!access.canReviewTask(req.user, t)) throw forbidden('Only the reviewer can approve this task');
@@ -492,17 +516,13 @@ export default function taskRoutes({ db, access }) {
     if (decision === 'changes' && !comment) throw badRequest('Explain what needs to change');
     await db.tx(async (tx) => {
       // Only one decision wins if two arrive together.
-      const now = nowUtc();
-      const moved =
-        decision === 'approve'
-          ? await tx.run("UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ? AND status = 'in_review'", [now, now, t.id])
-          : await tx.run("UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ? AND status = 'in_review'", [now, t.id]);
-      if (!moved.rowCount) throw badRequest('Task is not waiting for review');
       if (decision === 'approve') {
-        await log(tx, t, req.user.id, 'approved', comment);
-        await notify(tx, req.user, t.assignee_id, 'approved', `${req.user.name} approved "${t.title}"`, t.id, t.title);
-        await notify(tx, req.user, t.reporter_id, 'approved', `${req.user.name} approved "${t.title}"`, t.id, t.title);
+        if (!(await approve(tx, req.user, t, comment))) throw badRequest('Task is not waiting for review');
       } else {
+        // A weekly list sent back when its week is (almost) over: two days to fix it, then it counts as missed (again).
+        const due = t.weekly_key && t.due_date < localDate(REDO_DAYS) ? localDate(REDO_DAYS) : t.due_date;
+        const { rowCount } = await tx.run("UPDATE tasks SET status = 'in_progress', due_date = ?, missed_at = NULL, updated_at = ? WHERE id = ? AND status = 'in_review'", [due, nowUtc(), t.id]);
+        if (!rowCount) throw badRequest('Task is not waiting for review');
         await log(tx, t, req.user.id, 'changes_requested', comment);
         await notify(tx, req.user, t.assignee_id, 'changes_requested', `${req.user.name} requested changes on "${t.title}"`, t.id, t.title);
       }

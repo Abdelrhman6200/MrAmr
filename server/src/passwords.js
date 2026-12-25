@@ -1,9 +1,15 @@
 import crypto from 'node:crypto';
 import { hashPassword, verifyPassword } from './auth.js';
 import { badRequest } from './http.js';
-import { nowUtc } from './time.js';
+import { isLeadership } from './meta.js';
+import { localDate, nowUtc } from './time.js';
 
 export const MIN_PASSWORD = 8;
+// A password someone was given works for a week: whoever else knows it can't use
+// it for ever. After that they need a new one, or a link, from an admin.
+export const GIVEN_PASSWORD_DAYS = 7;
+export const passwordDue = () => localDate(GIVEN_PASSWORD_DAYS);
+
 const COMMON = new Set(
   `password passw0rd p@ssword p@ssw0rd password1 password12 password123 password1234 qwerty12 qwerty123 qwertyui qwertyuiop asdfghjk asdfghjkl
    zxcvbnm1 1q2w3e4r 1qaz2wsx q1w2e3r4 abc12345 abcd1234 a1234567 a12345678 12345678a 11223344 12341234 12121212 iloveyou sunshine princess
@@ -24,6 +30,19 @@ export function checkNewPassword(password, { email = '', currentHash = null } = 
   if (typeof password !== 'string' || password.length < MIN_PASSWORD) throw badRequest('New password must be at least 8 characters');
   if (isWeakPassword(password, email)) throw badRequest('That password is too easy to guess. Choose another one.');
   if (currentHash && verifyPassword(password, currentHash)) throw badRequest('Choose a password different from the current one');
+}
+
+// Who could let `user` back in if their given password ran out: any admin for staff
+// and other admins, but only another Head of Company for a Head of Company. An
+// admin's runs out only when there is such a person, so nobody locks everyone out.
+export function canExpire(user, people) {
+  if (user.role !== 'ceo' && !isLeadership(user)) return true;
+  return people.some((p) => p.id !== user.id && p.active && !p.must_change_password && (user.role === 'ceo' ? p.role === 'ceo' : p.role === 'ceo' || isLeadership(p)));
+}
+
+export async function isExpired(q, user) {
+  if (!user.must_change_password || !user.password_due || localDate() <= user.password_due) return false;
+  return canExpire(user, await q.all('SELECT id, role, is_admin, active, must_change_password FROM users WHERE active = 1'));
 }
 
 const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -54,7 +73,12 @@ export async function findResetToken(q, token) {
 // `temporary`: chosen by someone else, so the person picks their own at the next sign-in.
 export async function setPassword(q, userId, password, { temporary = false } = {}) {
   await q.tx(async (tx) => {
-    await tx.run('UPDATE users SET password_hash = ?, session_version = session_version + 1, must_change_password = ? WHERE id = ?', [hashPassword(password), temporary ? 1 : 0, userId]);
+    await tx.run('UPDATE users SET password_hash = ?, session_version = session_version + 1, must_change_password = ?, password_due = ? WHERE id = ?', [
+      hashPassword(password),
+      temporary ? 1 : 0,
+      temporary ? passwordDue() : null,
+      userId,
+    ]);
     await tx.run('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL', [nowUtc(), userId]);
   });
 }

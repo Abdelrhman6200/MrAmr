@@ -1,20 +1,22 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { createResetToken, setPassword } from '../passwords.js';
+import { canExpire, createResetToken, passwordDue, setPassword } from '../passwords.js';
 import { hashPassword, publicUser } from '../auth.js';
-import { badRequest, forbidden, idParam, notFound, oneOf, optionalId, requiredString } from '../http.js';
+import { badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
 import { ROLES, USER_ADMIN_ROLES, departmentOf } from '../meta.js';
 import { audit } from '../audit.js';
+import { localDate } from '../time.js';
 
 const AVATAR_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#8b5cf6', '#64748b'];
 // New accounts start in the language of whoever adds them (staff are added by
 // an admin working in Arabic, so they open in Arabic); each person can switch.
 const INSERT_USER =
-  'INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color, language, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) RETURNING id';
+  'INSERT INTO users (name, email, password_hash, role, title, manager_id, avatar_color, language, password_due, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1) RETURNING id';
 const languageOf = (user) => (user.language === 'ar' ? 'ar' : 'en');
 
 export default function userRoutes({ db, access }) {
   const RESET_LINK_HOURS = 72;
+  const MAX_DUE_DAYS = 30;
   const r = Router();
   const byId = (id, q = db) => q.get('SELECT * FROM users WHERE id = ?', [id]);
 
@@ -46,6 +48,35 @@ export default function userRoutes({ db, access }) {
     res.json(rows.filter((u) => ids.has(u.id)).map(pickable));
   });
 
+  // Who still has the password they were given, and until when it works: a
+  // manager's own people, or everyone for the admins (who can move the date).
+  const givenPasswords = async (user) => {
+    const all = access.canAdminUsers(user);
+    const reports = access.reportsOf(user.id);
+    const people = await db.all('SELECT * FROM users WHERE active = 1 ORDER BY name');
+    const mine = people.filter((u) => u.id !== user.id && (all || reports.has(u.id)));
+    return {
+      total: mine.length,
+      people: mine
+        .filter((u) => u.must_change_password)
+        .map((u) => {
+          const expires = canExpire(u, people);
+          return { id: u.id, name: u.name, role: u.role, avatar_color: u.avatar_color, due: expires ? u.password_due : null, expired: expires && !!u.password_due && localDate() > u.password_due };
+        }),
+    };
+  };
+  r.get('/passwords', async (req, res) => res.json(await givenPasswords(req.user)));
+  r.put('/passwords', async (req, res) => {
+    if (!access.canAdminUsers(req.user)) throw forbidden('Only the Head of Company or Operations Manager can change this');
+    const due = optionalDate(req.body?.due, 'due');
+    if (!due || due < localDate() || due > localDate(MAX_DUE_DAYS)) throw badRequest('Choose a date within the next 30 days');
+    await db.tx(async (tx) => {
+      const { rowCount } = await tx.run('UPDATE users SET password_due = ? WHERE must_change_password = 1 AND active = 1', [due]);
+      await audit(tx, req.user, 'updated', 'given passwords', null, { until: due, people: rowCount });
+    });
+    res.json(await givenPasswords(req.user));
+  });
+
   r.get('/:id', async (req, res) => {
     const u = await byId(idParam(req.params.id));
     if (!u || (u.id !== req.user.id && !access.visibleIds(req.user).has(u.id))) throw notFound('User not found');
@@ -74,7 +105,7 @@ export default function userRoutes({ db, access }) {
     const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
     const user = await db.tx(async (tx) => {
       // No title: the role's name shows, in each reader's language.
-      const { id } = await tx.get(INSERT_USER, [name, email, hashPassword(b.password), role, b.title?.trim() || null, managerId, color, languageOf(req.user)]);
+      const { id } = await tx.get(INSERT_USER, [name, email, hashPassword(b.password), role, b.title?.trim() || null, managerId, color, languageOf(req.user), passwordDue()]);
       await audit(tx, req.user, 'created', 'user', id, { name, email, role, manager_id: managerId });
       await access.invalidate(tx);
       return byId(id, tx);
@@ -119,7 +150,7 @@ export default function userRoutes({ db, access }) {
           const password = supplied ? row.password : crypto.randomBytes(9).toString('base64url').slice(0, 12);
           const color = AVATAR_COLORS[i % AVATAR_COLORS.length];
           const title = String(row.title ?? '').trim().slice(0, 120) || null;
-          await tx.run(INSERT_USER, [base.name.slice(0, 120), email, hashPassword(password), role, title, managerId, color, languageOf(req.user)]);
+          await tx.run(INSERT_USER, [base.name.slice(0, 120), email, hashPassword(password), role, title, managerId, color, languageOf(req.user), passwordDue()]);
           out.push({ ...base, status: 'created', role, password: supplied ? undefined : password });
         } catch (err) {
           if (!err.status) throw err;
