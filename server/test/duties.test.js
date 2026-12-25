@@ -249,6 +249,33 @@ test('managers switch on a weekly list for a role, from its SOP', async () => {
   assert.ok((await ops.call('GET', '/admin/audit')).body.some((a) => a.entity === 'weekly list' && a.action === 'switched on'));
 });
 
+test('the weekly lists the company asked for are switched on once', async () => {
+  const { switchOnWeeklyLists } = await import('../src/bootstrap.js');
+  // cs_member was switched off by its manager above: that stands.
+  const ran = await Promise.all([switchOnWeeklyLists(db), switchOnWeeklyLists(db)]);
+  assert.deepEqual(ran.sort(), [0, 6]);
+  const on = await weeklyRoles(db);
+  assert.deepEqual(Object.keys(on).sort(), ['content_quality', 'marketing_member', 'media_producer', 'ops_member', 'ops_qc', 'platform_member']);
+  assert.ok(Object.values(on).every((from) => from === firstWeek()));
+
+  // Everyone in those roles gets theirs, with steps, reviewed by their manager; their managers don't.
+  await ensureWeeklyDuties(db, firstWeek());
+  const people = await db.all("SELECT u.id, u.role, u.manager_id FROM users u WHERE u.active = 1 AND u.role IN ('marketing_member', 'platform_member', 'content_quality', 'ops_qc')");
+  assert.ok(people.length >= 4);
+  for (const p of people) {
+    const duty = await dutyOf(p.id, firstWeek());
+    assert.ok(duty, p.role);
+    assert.equal(duty.reviewer_id, p.manager_id);
+    assert.ok((await db.get('SELECT COUNT(*)::int AS n FROM checklist_items WHERE task_id = ?', [duty.id])).n >= 2);
+  }
+  assert.equal(await dutyOf((await db.get("SELECT id FROM users WHERE role = 'marketing_manager'")).id, firstWeek()), undefined);
+
+  // A manager switching one off afterwards isn't overruled by the next start.
+  assert.equal((await ops.call('PUT', '/duties/roles/ops_qc', { on: false })).status, 200);
+  assert.equal(await switchOnWeeklyLists(db), 0);
+  assert.ok(!('ops_qc' in (await weeklyRoles(db))));
+});
+
 test('without a cron secret the daily job still runs, at most every ten minutes', async () => {
   const id = await pastDuty(asst.user.id, lastWeek).catch(async () => (await dutyOf(asst.user.id, lastWeek)).id);
   await db.run("UPDATE tasks SET status = 'todo', missed_at = NULL WHERE id = ?", [id]);

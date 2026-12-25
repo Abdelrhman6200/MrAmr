@@ -4,6 +4,8 @@ import { setPassword } from './passwords.js';
 import { bump, readCounter } from './db.js';
 import { autoLoadSample, seed } from './seed.js';
 import { ROLES } from './meta.js';
+import { audit } from './audit.js';
+import { firstWeek, setWeeklyRole } from './weekly.js';
 
 // First run on an empty database. With ADMIN_EMAIL and ADMIN_PASSWORD it creates
 // one Head of Company account (production); otherwise, where demo data is
@@ -14,6 +16,7 @@ export async function bootstrap(db, env = process.env, { allowDemo = true, autoS
   await addDemoAccounts(db);
   await addGatheringCenters(db);
   await mergeDuplicateCenters(db);
+  await switchOnWeeklyLists(db);
   // Template data for trying the app, loaded once without anyone clicking anything.
   if (autoSample) {
     try {
@@ -152,6 +155,32 @@ async function createAccounts(db, rows, hash, label) {
     }
   }
   return added;
+}
+
+// The teams whose weekly list (the "every week" steps of their role's SOP) the
+// company asked to have on, switched on once per database. A role a manager has
+// already switched on or off is left alone; from then on it's up to them (SOPs page).
+const WEEKLY_LIST_ROLES = ['marketing_member', 'platform_member', 'cs_member', 'ops_member', 'media_producer', 'content_quality', 'ops_qc'];
+
+export async function switchOnWeeklyLists(db) {
+  if (await readCounter(db, 'weekly_lists')) return 0;
+  // Not before the company is set up.
+  if (!(await db.get("SELECT 1 FROM users WHERE role = 'ceo' AND active = 1"))) return 0;
+  let on = 0;
+  await db.tx(async (tx) => {
+    await tx.run('SELECT pg_advisory_xact_lock(4246)');
+    if (await readCounter(tx, 'weekly_lists')) return;
+    const from = firstWeek();
+    for (const role of WEEKLY_LIST_ROLES) {
+      if (await tx.get('SELECT 1 FROM app_state WHERE key = ?', [`weekly:${role}`])) continue;
+      await setWeeklyRole(tx, role, from);
+      await audit(tx, null, 'switched on', 'weekly list', null, { role, from });
+      on++;
+    }
+    await bump(tx, 'weekly_lists');
+  });
+  if (on) console.log(`Weekly lists: switched on for ${on} roles.`);
+  return on;
 }
 
 // The company's centers and when everyone gathers at each on its days (24-hour
