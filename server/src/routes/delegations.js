@@ -6,6 +6,7 @@ import { badRequest, forbidden, idParam, notFound, optionalId } from '../http.js
 import { CALL_STATUSES, CLOSED, isManagerRole } from '../meta.js';
 import { localDate, nowUtc } from '../time.js';
 import { audit } from '../audit.js';
+import { assignReviewers } from '../reviewers.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 120;
@@ -113,6 +114,7 @@ export default function delegationRoutes({ db, access }) {
           await tx.all(`UPDATE tasks SET assignee_id = ?, updated_at = ? WHERE assignee_id = ? AND weekly_key IS NULL AND status NOT IN ${CLOSED} RETURNING id, project_id, title`, [toId, now, fromId])
         : [];
       if (tasks.length) {
+        await assignReviewers(tx); // now the other person's manager
         await tx.run(
           "INSERT INTO activity (task_id, project_id, user_id, action, detail) SELECT t.id, t.project_id, ?, 'assigned', ? FROM unnest(?::int[], ?::int[]) AS t(id, project_id)",
           [req.user.id, `${to.name} (from ${from.name})`, tasks.map((t) => t.id), tasks.map((t) => t.project_id)],

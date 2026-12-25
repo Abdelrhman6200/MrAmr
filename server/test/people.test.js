@@ -92,7 +92,8 @@ test('performance per person, and one weekly summary per manager', async () => {
   const head = await signIn('cs.head@taskflow.local');
   const agent = await signIn('support2@taskflow.local');
   const t = (await head.call('POST', '/tasks', { title: 'Quick one', assignee_id: agent.user.id, due_date: localDate(1) })).body;
-  await agent.call('PATCH', `/tasks/${t.id}`, { status: 'done' });
+  await agent.call('PATCH', `/tasks/${t.id}`, { status: 'in_review' });
+  assert.equal((await head.call('POST', `/tasks/${t.id}/review`, { decision: 'approve' })).body.status, 'done');
 
   const kpis = (await head.call('GET', '/dashboard/kpis?days=30')).body;
   const row = kpis.people.find((p) => p.id === agent.user.id);

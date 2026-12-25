@@ -1,6 +1,6 @@
 import express, { Router } from 'express';
 import { HttpError, badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
-import { CLOSED, PRIORITIES, ROLES, STATUSES, TASK_TYPES, TRACKS, isManagerRole, keys } from '../meta.js';
+import { CLOSED, PRIORITIES, ROLES, STATUSES, TASK_TYPES, TRACKS, keys } from '../meta.js';
 import { localDate, nowUtc } from '../time.js';
 import { weekStart } from '../weekly.js';
 import { translate } from '../../../client/src/i18n.js';
@@ -9,6 +9,7 @@ import { normaliseSop } from '../../../client/src/sops.js';
 
 // The statuses people can choose (the app sets the rest itself).
 const SETTABLE = keys(STATUSES.filter((s) => !s.system));
+const FINISHING = ['in_review', 'done'];
 
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
@@ -52,6 +53,10 @@ function tracks(value) {
 // Checklist entries: "text", "!text" for a required step, or { text, required }.
 const checklistItems = (list) =>
   normaliseSop({ steps: list.slice(0, 200).map((s) => (typeof s === 'string' ? s.trim().slice(0, 500) : { text: String(s?.text || '').trim().slice(0, 500), required: !!s?.required })) }).steps;
+
+const needsReview = () => new HttpError(400, 'This task has a reviewer — send it to review so they can approve it', 'needs_review');
+const nobodyOnIt = () => badRequest('Choose who does this task before finishing it');
+const noReviewer = () => badRequest('Nobody is above this person to review it. Mark it as done instead.');
 
 // A task can't go to review or be done while required SOP steps are unticked.
 async function checkRequiredSteps(q, taskId) {
@@ -120,7 +125,6 @@ export default function taskRoutes({ db, access }) {
     can_edit: await access.canEditTask(user, t),
     can_delete: await access.canDeleteTask(user, t),
     can_review: access.canReviewTask(user, t),
-    can_change_reviewer: await access.canChangeReviewer(user, t),
     // A weekly duty of one's own: tick the steps and send it for review, nothing else.
     duty_locked: dutyLocked(user, t),
   });
@@ -137,13 +141,6 @@ export default function taskRoutes({ db, access }) {
     if (!(await access.assignableIds(user, projectId)).has(assigneeId)) {
       throw forbidden(`You cannot assign work to ${u.name}. You can assign to yourself, your team, project members, or any manager.`);
     }
-  }
-
-  async function checkReviewer(reviewerId) {
-    if (reviewerId == null) return;
-    const u = await userById(reviewerId);
-    if (!u || !u.active) throw badRequest('Reviewer not found');
-    if (!isManagerRole(u.role)) throw badRequest('Only a manager can review a task');
   }
 
   async function checkProject(user, projectId) {
@@ -173,6 +170,7 @@ export default function taskRoutes({ db, access }) {
         break;
       case 'review':
         add("t.reviewer_id = ANY(?::int[]) AND t.status = 'in_review'", [req.user.id, ...access.covering(req.user.id)]);
+        add('t.assignee_id IS DISTINCT FROM ?', req.user.id); // never one's own
         break;
       case 'team':
         add('t.assignee_id = ANY(?::int[])', [...access.reportsOf(req.user.id)]);
@@ -290,11 +288,11 @@ export default function taskRoutes({ db, access }) {
     await checkProject(req.user, projectId);
     const assigneeId = b.assignee_id === undefined ? req.user.id : optionalId(b.assignee_id, 'assignee_id');
     await checkAssignee(req.user, assigneeId, projectId);
-    const reviewerId = optionalId(b.reviewer_id, 'reviewer_id') ?? null;
-    await checkReviewer(reviewerId);
+    const reviewerId = access.managerOf(assigneeId);
     const status = b.status ? oneOf(b.status, SETTABLE, 'status') : 'todo';
-    if (status === 'in_review' && !reviewerId) throw badRequest('Pick a reviewer before sending a task to review');
-    if (status === 'done' && reviewerId) throw badRequest('Tasks with a reviewer must be approved before they are done');
+    if (FINISHING.includes(status) && assigneeId == null && !access.seesAll(req.user)) throw nobodyOnIt();
+    if (status === 'in_review' && !reviewerId) throw noReviewer();
+    if (status === 'done' && reviewerId && !access.canReviewTask(req.user, { assignee_id: assigneeId, reviewer_id: reviewerId })) throw needsReview();
     const values = [
       projectId,
       title,
@@ -351,8 +349,7 @@ export default function taskRoutes({ db, access }) {
     await checkProject(req.user, projectId);
     const assigneeId = b.assignee_id === undefined ? req.user.id : optionalId(b.assignee_id, 'assignee_id') ?? null;
     await checkAssignee(req.user, assigneeId, projectId);
-    const reviewerId = optionalId(b.reviewer_id, 'reviewer_id') ?? null;
-    await checkReviewer(reviewerId);
+    const reviewerId = access.managerOf(assigneeId);
     const type = b.type ? oneOf(b.type, keys(TASK_TYPES), 'type') : 'general';
     const priority = b.priority ? oneOf(b.priority, keys(PRIORITIES), 'priority') : 'medium';
     const steps = checklistItems(Array.isArray(b.checklist) ? b.checklist : await stepsFor(db, type, req.user.language));
@@ -406,17 +403,15 @@ export default function taskRoutes({ db, access }) {
       if (f.assignee_id !== t.assignee_id && t.weekly_key) throw badRequest('Weekly duties are personal: they can’t be given to someone else');
       if (f.assignee_id !== t.assignee_id) await checkAssignee(req.user, f.assignee_id, f.project_id !== undefined ? f.project_id : t.project_id);
     }
-    if (b.reviewer_id !== undefined) {
-      f.reviewer_id = optionalId(b.reviewer_id, 'reviewer_id');
-      if (f.reviewer_id !== t.reviewer_id && !(await access.canChangeReviewer(req.user, t))) {
-        throw forbidden('Only the task creator, the reviewer or a manager can change who reviews this task');
-      }
-      // Only a change is checked: a task made before this rule keeps its reviewer.
-      if (f.reviewer_id !== t.reviewer_id) await checkReviewer(f.reviewer_id);
-    }
+    // The reviewer goes with the assignee (and is worked out again for reopened work).
+    // Work waiting for review that no longer has anyone above it stays with the
+    // reviewer it was sent to.
+    const assigneeId = f.assignee_id !== undefined ? f.assignee_id : t.assignee_id;
+    const reopened = t.status === 'done' && b.status !== undefined && b.status !== 'done';
+    if (assigneeId !== t.assignee_id || reopened) f.reviewer_id = access.managerOf(assigneeId) ?? (t.status === 'in_review' ? t.reviewer_id : null);
     const reviewerId = f.reviewer_id !== undefined ? f.reviewer_id : t.reviewer_id;
-    // Finishing is judged against the reviewer the task had before this edit, so a
-    // reviewer can't be removed and the task completed in the same request.
+    // Finishing is judged against the reviewer the task had before this edit, so it
+    // can't be given to someone without one and completed in the same request.
     const gatekeeper = t.reviewer_id ?? reviewerId;
     if (b.status !== undefined) {
       f.status = b.status === t.status ? t.status : oneOf(b.status, SETTABLE, 'status');
@@ -424,9 +419,11 @@ export default function taskRoutes({ db, access }) {
       if (t.status === 'missed' && !['missed', 'in_review', 'done'].includes(f.status) && t.assignee_id === req.user.id && t.reporter_id !== req.user.id && !access.managesDuty(req.user, t)) {
         throw forbidden('Only a manager can reopen missed work');
       }
-      if (f.status === 'in_review' && !reviewerId) throw badRequest('Pick a reviewer before sending a task to review');
+      // Otherwise taking your name off a task would be a way round the review.
+      if (FINISHING.includes(f.status) && f.status !== t.status && assigneeId == null && !gatekeeper && !access.seesAll(req.user)) throw nobodyOnIt();
+      if (f.status === 'in_review' && !reviewerId) throw noReviewer();
       if (f.status === 'done' && t.status !== 'done' && gatekeeper && !access.canReviewTask(req.user, { ...t, reviewer_id: gatekeeper })) {
-        throw badRequest('This task has a reviewer — send it to review so they can approve it');
+        throw needsReview();
       }
       if ((f.status === 'in_review' || f.status === 'done') && f.status !== t.status && t.status !== 'done') await checkRequiredSteps(db, t.id);
       if (f.status === 'done' && t.status !== 'done') f.completed_at = nowUtc();
@@ -457,6 +454,9 @@ export default function taskRoutes({ db, access }) {
       if (changed.includes('description')) await log(tx, updated, req.user.id, 'updated', 'description');
 
       if (changed.includes('assignee_id')) await notify(tx, req.user, f.assignee_id, 'assigned', `${req.user.name} assigned you "${title}"`, t.id, title);
+      if (changed.includes('reviewer_id') && updated.status === 'in_review' && !changed.includes('status')) {
+        await notify(tx, req.user, reviewerId, 'review_requested', `${req.user.name} requested your review on "${title}"`, t.id, title);
+      }
       if (changed.includes('status')) {
         if (f.status === 'in_review') {
           await notify(tx, req.user, reviewerId, 'review_requested', `${req.user.name} requested your review on "${title}"`, t.id, title);

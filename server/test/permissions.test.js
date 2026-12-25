@@ -78,21 +78,20 @@ test("students' platform progress is for product, customer service and leadershi
   for (const who of ['po', 'plat1', 'cs', 'ops', 'ceo']) assert.equal((await as[who].call('GET', '/platform/progress')).status, 200, who);
 });
 
-test('the Head of Exam Halls leads the assistants: assigns them work and reviews it', async () => {
+test('the Head of Exam Halls gives the assistants work, which their own manager reviews', async () => {
   const { halls, asst1, acad } = as;
   const assignable = (await halls.call('GET', '/users/assignable')).body;
   assert.ok(assignable.some((u) => u.id === asst1.user.id), 'can assign an assistant');
-  const reviewers = (await halls.call('GET', '/users/reviewers')).body;
-  assert.ok(reviewers.some((u) => u.id === halls.user.id), 'is a reviewer');
-  const made = await halls.call('POST', '/tasks', { title: 'Proctor hall B', type: 'exam_proctoring', assignee_id: asst1.user.id, reviewer_id: halls.user.id });
+  const made = await halls.call('POST', '/tasks', { title: 'Proctor hall B', type: 'exam_proctoring', assignee_id: asst1.user.id });
   assert.equal(made.status, 201);
+  assert.equal(made.body.reviewer_id, acad.user.id);
   // …but follows the department head's procedures.
   assert.equal((await halls.call('PUT', '/sops/exam_halls', { steps: ['x'] })).status, 403);
   assert.equal((await acad.call('PUT', '/sops/exam_halls', { steps: [] })).status, 200);
 });
 
 test('pick lists carry no contact details', async () => {
-  for (const path of ['/users/reviewers', '/users/assignable']) {
+  for (const path of ['/users/assignable']) {
     const rows = (await as.ins1.call('GET', path)).body;
     assert.ok(rows.length > 0, path);
     for (const u of rows) {

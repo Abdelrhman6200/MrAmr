@@ -257,6 +257,21 @@ export function useTaskDialog() {
   return { current: params.get('task'), params, open, create, close };
 }
 
+// Who will review the work of `assigneeId` (from /users/assignable): always their
+// manager, so it is shown, never picked.
+export const reviewerOf = (assignable, assigneeId) => assignable.find((u) => u.id === assigneeId)?.reviewer ?? null;
+
+export function ReviewerNote({ assignable, assigneeId }) {
+  const { t } = useApp();
+  const reviewer = reviewerOf(assignable, assigneeId);
+  return (
+    <div className="field">
+      {t('form.reviewer')}
+      <div className="fixed-value">{reviewer ? reviewer.name : t(assigneeId ? 'form.noReview' : 'form.reviewAuto')}</div>
+    </div>
+  );
+}
+
 export function UserSelect({ users, value, onChange, placeholder, allowEmpty = true, ...rest }) {
   const { jobTitle, t } = useApp();
   placeholder ??= t('common.unassigned');

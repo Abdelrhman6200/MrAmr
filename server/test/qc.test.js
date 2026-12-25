@@ -49,28 +49,22 @@ before(async () => {
 });
 after(() => server.close());
 
-test('#1 the assignee cannot skip review by removing the reviewer', async () => {
-  const task = (await api('hoc', 'POST', '/tasks', { title: 'Lesson needing QA', assignee_id: ids.ins1, reviewer_id: ids.ops })).body;
-  // In one request…
-  const oneStep = await api('ins1', 'PATCH', `/tasks/${task.id}`, { reviewer_id: null, status: 'done' });
-  assert.notEqual(oneStep.status, 200);
-  // …or in two.
-  assert.equal((await api('ins1', 'PATCH', `/tasks/${task.id}`, { reviewer_id: null })).status, 403);
-  const after = (await api('hoc', 'GET', `/tasks/${task.id}`)).body;
-  assert.equal(after.status, 'todo');
-  assert.equal(after.reviewer_id, ids.ops);
-  assert.equal(after.can_change_reviewer, true);
-  assert.equal((await api('ins1', 'GET', `/tasks/${task.id}`)).body.can_change_reviewer, false);
-  // The person who set up the review (or a manager) may still change it.
-  assert.equal((await api('hoc', 'PATCH', `/tasks/${task.id}`, { reviewer_id: null })).status, 200);
-  // Anyone who can edit may ask for a review on a task that has none.
-  const plain = (await api('hoc', 'POST', '/tasks', { title: 'No reviewer yet', assignee_id: ids.ins1 })).body;
-  assert.equal((await api('ins1', 'GET', `/tasks/${plain.id}`)).body.can_change_reviewer, true);
-  assert.equal((await api('ins1', 'PATCH', `/tasks/${plain.id}`, { reviewer_id: ids.ops, status: 'in_review' })).status, 200);
-  assert.equal((await api('ins1', 'PATCH', `/tasks/${plain.id}`, { reviewer_id: null })).status, 403);
-  // Someone reviewing their own task (they created it) can still drop the reviewer.
-  const own = (await api('ins1', 'POST', '/tasks', { title: 'My own', reviewer_id: ids.ops })).body;
-  assert.equal((await api('ins1', 'PATCH', `/tasks/${own.id}`, { reviewer_id: null })).status, 200);
+test('#1 the assignee cannot get round the review', async () => {
+  const task = (await api('hoc', 'POST', '/tasks', { title: 'Lesson needing QA', assignee_id: ids.ins1 })).body;
+  const url = `/tasks/${task.id}`;
+  // Dropping the reviewer, or giving it to nobody or to someone without one, while finishing it.
+  for (const change of [{ reviewer_id: null }, { reviewer_id: ids.ins1 }, { assignee_id: null }, { assignee_id: ids.ceo }]) {
+    assert.equal((await api('ins1', 'PATCH', url, { ...change, status: 'done' })).status, 400, JSON.stringify(change));
+  }
+  const after = (await api('hoc', 'GET', url)).body;
+  assert.deepEqual([after.status, after.assignee_id, after.reviewer_id], ['todo', ids.ins1, ids.hoc]);
+  // Taking their name off a task of their own first doesn’t help either.
+  const own = (await api('ins1', 'POST', '/tasks', { title: 'My own' })).body;
+  assert.equal((await api('ins1', 'PATCH', `/tasks/${own.id}`, { assignee_id: null })).status, 200);
+  const done = await api('ins1', 'PATCH', `/tasks/${own.id}`, { status: 'done' });
+  assert.equal(done.status, 400);
+  assert.equal(done.body.error, 'Choose who does this task before finishing it');
+  assert.equal((await api('ins1', 'POST', '/tasks', { title: 'Nobody’s', assignee_id: null, status: 'done' })).status, 400);
 });
 
 test('#2 a call-back due earlier today is due now', async () => {
@@ -155,10 +149,10 @@ test('#8 removing the project re-checks the assignee without the old project', a
 
 test('#9 completion times use one format, so the 7-day window is exact', async () => {
   const t = (await api('ins1', 'POST', '/tasks', { title: 'Finish me' })).body;
-  const done = (await api('ins1', 'PATCH', `/tasks/${t.id}`, { status: 'done' })).body;
+  const done = (await api('hoc', 'PATCH', `/tasks/${t.id}`, { status: 'done' })).body;
   assert.match(done.completed_at, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   // Something finished 7 days and 1 hour ago is outside "done this week".
-  const old = (await api('ins1', 'POST', '/tasks', { title: 'Old', status: 'done' })).body;
+  const old = (await api('hoc', 'POST', '/tasks', { title: 'Old', assignee_id: ids.ins1, status: 'done' })).body;
   assert.match(old.completed_at, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   await db.run('UPDATE tasks SET completed_at = ? WHERE id = ?', [utcAgo(7 * DAY + 3600_000), old.id]);
   const team = (await api('hoc', 'GET', '/dashboard')).body.team;

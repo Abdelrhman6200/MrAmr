@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
+import { assignReviewers } from '../src/reviewers.js';
 import { testDb } from './helpers.js';
 import { DEMO_PASSWORD } from '../src/seed.js';
 import { ROLES } from '../src/meta.js';
@@ -28,6 +29,7 @@ const EMAILS = {
   ins2: 'instructor2@taskflow.local',
   cq: 'quality@taskflow.local',
   mkt1: 'marketing1@taskflow.local',
+  cs: 'cs.head@taskflow.local',
   cs1: 'support1@taskflow.local',
   po: 'product@taskflow.local',
 };
@@ -98,7 +100,6 @@ test('content review workflow: in_review -> changes -> approve', async () => {
     title: 'Record Lesson 9',
     type: 'content',
     assignee_id: ids.ins1,
-    reviewer_id: ids.ops,
   });
   assert.equal(created.status, 201);
   const id = created.body.id;
@@ -120,23 +121,69 @@ test('content review workflow: in_review -> changes -> approve', async () => {
   assert.equal((await api('ins1', 'POST', `/tasks/${id}/review`, { decision: 'approve' })).status, 403);
 
   // Reviewer requests changes (needs a comment).
-  assert.equal((await api('ops', 'POST', `/tasks/${id}/review`, { decision: 'changes' })).status, 400);
-  const changes = await api('ops', 'POST', `/tasks/${id}/review`, { decision: 'changes', comment: 'Captions are off by one slide' });
+  assert.equal((await api('hoc', 'POST', `/tasks/${id}/review`, { decision: 'changes' })).status, 400);
+  const changes = await api('hoc', 'POST', `/tasks/${id}/review`, { decision: 'changes', comment: 'Captions are off by one slide' });
   assert.equal(changes.body.status, 'in_progress');
 
   const notes = (await api('ins1', 'GET', '/notifications')).body.items;
   assert.ok(notes.some((n) => n.type === 'changes_requested' && n.task_id === id));
 
   await api('ins1', 'PATCH', `/tasks/${id}`, { status: 'in_review' });
-  const approved = await api('ops', 'POST', `/tasks/${id}/review`, { decision: 'approve' });
+  const approved = await api('hoc', 'POST', `/tasks/${id}/review`, { decision: 'approve' });
   assert.equal(approved.body.status, 'done');
   assert.ok(approved.body.completed_at);
 });
 
-test('sending to review requires a reviewer', async () => {
-  const t = (await api('ins1', 'POST', '/tasks', { title: 'Solo task' })).body;
-  assert.equal((await api('ins1', 'PATCH', `/tasks/${t.id}`, { status: 'in_review' })).status, 400);
-  assert.equal((await api('ins1', 'PATCH', `/tasks/${t.id}`, { status: 'done' })).status, 200);
+test('the reviewer is the assignee’s manager, whatever the request says', async () => {
+  // Made by someone, for themselves or others, asking for another reviewer or for none.
+  for (const [who, assignee, asked, manager] of [
+    ['ins1', 'ins1', ids.ops, ids.hoc],
+    ['ins1', 'ins1', null, ids.hoc],
+    ['hoc', 'ins2', ids.cq, ids.hoc],
+    ['ops', 'cs1', ids.ops, ids.cs],
+    ['ceo', 'hoc', undefined, ids.ops],
+  ]) {
+    const made = await api(who, 'POST', '/tasks', { title: 'Reviewed by the manager', assignee_id: ids[assignee], reviewer_id: asked });
+    assert.equal(made.status, 201);
+    assert.equal(made.body.reviewer_id, manager, `${who} for ${assignee}`);
+    await api(who, 'PATCH', `/tasks/${made.body.id}`, { reviewer_id: null, title: 'Still theirs' });
+    assert.equal((await api(who, 'GET', `/tasks/${made.body.id}`)).body.reviewer_id, manager);
+  }
+  const { created } = (await api('po', 'POST', '/tasks/batch', { items: [{ title: 'One' }, { title: 'Two' }], assignee_id: ids.po, reviewer_id: ids.po, type: 'content_upload' })).body;
+  const batch = await db.all("SELECT reviewer_id FROM tasks WHERE title IN ('One', 'Two')");
+  assert.deepEqual(batch.map((t) => t.reviewer_id), [ids.ceo, ids.ceo], String(created));
+
+  // Given to someone else: their manager reviews it.
+  const t = (await api('ops', 'POST', '/tasks', { title: 'Moves teams', assignee_id: ids.ins1 })).body;
+  assert.equal((await api('ops', 'PATCH', `/tasks/${t.id}`, { assignee_id: ids.cs1 })).body.reviewer_id, ids.cs);
+  // The forms show who it will be.
+  const list = (await api('hoc', 'GET', '/users/assignable')).body;
+  assert.equal(list.find((u) => u.id === ids.ins1).reviewer.id, ids.hoc);
+  assert.equal(list.find((u) => u.id === ids.ceo).reviewer, null);
+});
+
+test('with nobody above them, the Head of Company finishes their own work directly', async () => {
+  const t = (await api('ceo', 'POST', '/tasks', { title: 'Solo task' })).body;
+  assert.equal(t.reviewer_id, null);
+  const sent = await api('ceo', 'PATCH', `/tasks/${t.id}`, { status: 'in_review' });
+  assert.equal(sent.status, 400);
+  assert.equal(sent.body.error, 'Nobody is above this person to review it. Mark it as done instead.');
+  assert.equal((await api('ceo', 'PATCH', `/tasks/${t.id}`, { status: 'done' })).status, 200);
+});
+
+test('nobody approves or finishes their own work, whatever their role', async () => {
+  // The Operations Manager can approve anyone’s work but theirs.
+  const own = (await api('ops', 'POST', '/tasks', { title: 'Ops plan' })).body;
+  assert.equal(own.reviewer_id, ids.ceo);
+  assert.equal((await api('ops', 'PATCH', `/tasks/${own.id}`, { status: 'done' })).body.code, 'needs_review');
+  assert.equal((await api('ops', 'PATCH', `/tasks/${own.id}`, { status: 'in_review' })).status, 200);
+  assert.equal((await api('ops', 'GET', `/tasks/${own.id}`)).body.can_review, false);
+  assert.equal((await api('ops', 'POST', `/tasks/${own.id}/review`, { decision: 'approve' })).status, 403);
+  assert.equal((await api('ops', 'POST', '/tasks/approve', { ids: [own.id] })).status, 403);
+  assert.equal((await api('ceo', 'POST', `/tasks/${own.id}/review`, { decision: 'approve' })).body.status, 'done');
+  assert.equal((await api('ins1', 'POST', '/tasks', { title: 'Already did it', status: 'done' })).body.code, 'needs_review');
+  // A manager can add their team’s finished work.
+  assert.equal((await api('hoc', 'POST', '/tasks', { title: 'They did it', assignee_id: ids.ins1, status: 'done' })).status, 201);
 });
 
 test('only managers create projects; only admins create users', async () => {
@@ -175,31 +222,44 @@ test('checklist, comments and dashboard', async () => {
 });
 
 test('review comments are written in the reviewer’s language', async () => {
-  const t = (await api('ins1', 'POST', '/tasks', { title: 'Arabic review', reviewer_id: ids.ops, status: 'in_review' })).body;
-  assert.equal((await api('ops', 'PATCH', `/users/${ids.ops}`, { language: 'ar' })).status, 200);
-  assert.equal((await api('ops', 'POST', `/tasks/${t.id}/review`, { decision: 'changes', comment: 'أضف مثالًا' })).status, 200);
+  const t = (await api('ins1', 'POST', '/tasks', { title: 'Arabic review', status: 'in_review' })).body;
+  assert.equal((await api('hoc', 'PATCH', `/users/${ids.hoc}`, { language: 'ar' })).status, 200);
+  assert.equal((await api('hoc', 'POST', `/tasks/${t.id}/review`, { decision: 'changes', comment: 'أضف مثالًا' })).status, 200);
   const detail = (await api('ins1', 'GET', `/tasks/${t.id}`)).body;
   assert.equal(detail.comments.at(-1).body, '🔁 مطلوب تعديلات: أضف مثالًا');
-  await api('ops', 'PATCH', `/users/${ids.ops}`, { language: 'en' });
+  await api('hoc', 'PATCH', `/users/${ids.hoc}`, { language: 'en' });
 });
 
-test('only a manager can review a task', async () => {
-  // A team member can't be the reviewer, on a new task or a changed one…
-  assert.equal((await api('hoc', 'POST', '/tasks', { title: 'Peer review', assignee_id: ids.ins1, reviewer_id: ids.cq })).status, 400);
-  const t = (await api('hoc', 'POST', '/tasks', { title: 'Needs a manager', assignee_id: ids.ins1 })).body;
-  const bad = await api('hoc', 'PATCH', `/tasks/${t.id}`, { reviewer_id: ids.ins2 });
-  assert.equal(bad.status, 400);
-  assert.equal(bad.body.error, 'Only a manager can review a task');
-  // …a manager can, in any team.
-  assert.equal((await api('hoc', 'PATCH', `/tasks/${t.id}`, { reviewer_id: ids.ops })).status, 200);
-  // A task that already had a member as its reviewer can still be edited.
-  await db.run('UPDATE tasks SET reviewer_id = ? WHERE id = ?', [ids.cq, t.id]);
-  assert.equal((await api('hoc', 'PATCH', `/tasks/${t.id}`, { priority: 'high' })).status, 200);
+test('reviewers follow the org chart', async () => {
+  const reviewer = async (id) => (await db.get('SELECT reviewer_id FROM tasks WHERE id = ?', [id])).reviewer_id;
+  const open = (await api('ins2', 'POST', '/tasks', { title: 'Open while the chart changes' })).body.id;
+  const waiting = (await api('ins2', 'POST', '/tasks', { title: 'Waiting while the chart changes', status: 'in_review' })).body.id;
+  const finished = (await api('hoc', 'POST', '/tasks', { title: 'Finished before', assignee_id: ids.ins2, status: 'done' })).body.id;
+  assert.equal(await reviewer(open), ids.hoc);
 
-  // The pick list is the managers.
-  const list = (await api('ins1', 'GET', '/users/reviewers')).body;
-  assert.ok(list.length >= 5 && list.every((u) => ROLES[u.role].level !== 'member'));
-  assert.ok(list.some((u) => u.id === ids.hoc) && list.some((u) => u.id === ids.ceo) && !list.some((u) => u.id === ids.ins2));
+  // A new manager takes over what isn’t finished.
+  assert.equal((await api('ops', 'PATCH', `/users/${ids.ins2}`, { manager_id: ids.po })).status, 200);
+  assert.deepEqual([await reviewer(open), await reviewer(waiting), await reviewer(finished)], [ids.po, ids.po, ids.hoc]);
+  assert.equal((await api('hoc', 'POST', `/tasks/${waiting}/review`, { decision: 'approve' })).status, 404);
+
+  // Reporting to someone who isn’t a manager: the next manager above.
+  assert.equal((await api('ops', 'PATCH', `/users/${ids.ins2}`, { manager_id: ids.ins1 })).status, 200);
+  assert.equal(await reviewer(open), ids.hoc);
+  // The manager leaves: the next one up.
+  assert.equal((await api('ops', 'PATCH', `/users/${ids.hoc}`, { active: false })).status, 200);
+  assert.equal(await reviewer(waiting), ids.ops);
+  assert.equal((await api('ops', 'PATCH', `/users/${ids.hoc}`, { active: true })).status, 200);
+  assert.equal((await api('ops', 'PATCH', `/users/${ids.ins2}`, { manager_id: ids.hoc })).status, 200);
+  assert.equal(await reviewer(waiting), ids.hoc);
+
+  // Tasks from before this rule: open ones are put right, finished ones left as they were.
+  await db.run('UPDATE tasks SET reviewer_id = NULL WHERE id = ANY(?::int[])', [[open, waiting]]);
+  await db.run('UPDATE tasks SET reviewer_id = ? WHERE id = ?', [ids.cq, finished]);
+  assert.ok((await assignReviewers(db)) >= 2);
+  assert.equal(await assignReviewers(db), 0, 'nothing left to change');
+  assert.deepEqual([await reviewer(open), await reviewer(waiting), await reviewer(finished)], [ids.hoc, ids.hoc, ids.cq]);
+  // Reopened, it goes back to the manager.
+  assert.equal((await api('hoc', 'PATCH', `/tasks/${finished}`, { status: 'in_progress' })).body.reviewer_id, ids.hoc);
 });
 
 test('each team sees its own team alone; leadership and the Operations Manager see everyone', async () => {

@@ -5,6 +5,7 @@ import { hashPassword, publicUser } from '../auth.js';
 import { badRequest, forbidden, idParam, notFound, oneOf, optionalDate, optionalId, requiredString } from '../http.js';
 import { ROLES, USER_ADMIN_ROLES, departmentOf } from '../meta.js';
 import { audit } from '../audit.js';
+import { assignReviewers } from '../reviewers.js';
 import { localDate } from '../time.js';
 
 const AVATAR_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#8b5cf6', '#64748b'];
@@ -34,18 +35,14 @@ export default function userRoutes({ db, access }) {
   // Pick lists reach across teams: names and roles only, no contact details.
   const pickable = (u) => ({ id: u.id, name: u.name, title: u.title, role: u.role, avatar_color: u.avatar_color, manager_id: u.manager_id, department: departmentOf(u.role) });
 
-  // Who can be picked to review a task: managers only, from any team.
-  r.get('/reviewers', async (_req, res) => {
-    const ids = access.reviewerIds();
-    const rows = await db.all('SELECT * FROM users WHERE active = 1 ORDER BY name');
-    res.json(rows.filter((u) => ids.has(u.id)).map(pickable));
-  });
-
   r.get('/assignable', async (req, res) => {
     const projectId = optionalId(req.query.project_id, 'project_id') ?? null;
     const ids = await access.assignableIds(req.user, projectId);
     const rows = await db.all('SELECT * FROM users WHERE active = 1 ORDER BY name');
-    res.json(rows.filter((u) => ids.has(u.id)).map(pickable));
+    const nameOf = new Map(rows.map((u) => [u.id, u.name]));
+    // With who will review the work: their manager.
+    const reviewer = (id) => (id == null ? null : { id, name: nameOf.get(id) });
+    res.json(rows.filter((u) => ids.has(u.id)).map((u) => ({ ...pickable(u), reviewer: reviewer(access.managerOf(u.id)) })));
   });
 
   // Who still has the password they were given, and until when it works: a
@@ -259,6 +256,8 @@ export default function userRoutes({ db, access }) {
         });
       }
       await access.invalidate(tx);
+      // Open work goes to whoever is the manager now.
+      if (['role', 'manager_id', 'active'].some((k) => changed.includes(k))) await assignReviewers(tx);
       return byId(target.id, tx);
     });
     res.json(withDept(user));

@@ -47,7 +47,7 @@ test('a recurring task makes one task per period, with its SOP', async () => {
   // The same assignment rules as tasks.
   assert.equal((await ins.call('POST', '/recurring', { title: 'x', frequency: 'daily', assignee_id: plat.user.id })).status, 403);
 
-  const made = await po.call('POST', '/recurring', { title: 'Forum moderation', type: 'forum_moderation', frequency: 'weekly', weekday: 4, assignee_id: plat.user.id, reviewer_id: po.user.id });
+  const made = await po.call('POST', '/recurring', { title: 'Forum moderation', type: 'forum_moderation', frequency: 'weekly', weekday: 4, assignee_id: plat.user.id });
   assert.equal(made.status, 201);
   const id = made.body.id;
   const tasks = async () => (await plat.call('GET', '/tasks?type=forum_moderation&scope=mine')).body.filter((t) => t.recurring_id === id);
@@ -66,6 +66,7 @@ test('a recurring task makes one task per period, with its SOP', async () => {
   assert.equal((await po.call('PATCH', `/recurring/${id}`, { active: false })).status, 200);
   assert.equal(await ensureRecurring(db, '2030-01-12'), 0);
   const list = (await plat.call('GET', '/recurring')).body;
+  assert.equal(list.find((r) => r.id === id).reviewer_name, po.user.name);
   assert.equal(list.find((r) => r.id === id).can_manage, false, 'the assignee doesn’t manage it');
 
   // Deleting stops it; the tasks stay.

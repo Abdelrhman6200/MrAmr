@@ -4,7 +4,7 @@ import { isLeadershipUser, useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
 import { TaskTable } from '../components/TaskViews.jsx';
 import Analytics from './PlatformAnalytics.jsx';
-import { Avatar, Empty, Modal, Spinner, StatusPill, TrackPicker, TrackTag, UserSelect, formatDate, isClosed, isOverdue, todayISO, useTaskDialog } from '../components/ui.jsx';
+import { Avatar, Empty, Modal, Spinner, StatusPill, TrackPicker, TrackTag, ReviewerNote, UserSelect, formatDate, isClosed, isOverdue, todayISO, useTaskDialog } from '../components/ui.jsx';
 
 // The online platform in one place, one tab per kind of work. The schedule is
 // the publishing timeline: content uploads and the exams that go live.
@@ -167,10 +167,10 @@ function Schedule({ tasks }) {
 
 // Turns a content plan (one item per line) into upload tasks spread over the weeks.
 function PlanUploads({ onClose }) {
-  const { user, reviewers, t, typeLabel, notify, refresh } = useApp();
+  const { user, t, typeLabel, notify, refresh } = useApp();
   const [projects, setProjects] = useState([]);
   const [assignable, setAssignable] = useState([]);
-  const [form, setForm] = useState({ project_id: null, type: 'content_upload', assignee_id: user.id, reviewer_id: null, track: '', items: '', first: todayISO(), every: 7 });
+  const [form, setForm] = useState({ project_id: null, type: 'content_upload', assignee_id: user.id, track: '', items: '', first: todayISO(), every: 7 });
   const [saving, setSaving] = useState(false);
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v?.target ? v.target.value : v }));
 
@@ -188,8 +188,8 @@ function PlanUploads({ onClose }) {
     e.preventDefault();
     setSaving(true);
     try {
-      const { project_id, type, assignee_id, reviewer_id, track } = form;
-      await api.post('/tasks/batch', { project_id, type, assignee_id, reviewer_id, track, items });
+      const { project_id, type, assignee_id, track } = form;
+      await api.post('/tasks/batch', { project_id, type, assignee_id, track, items });
       notify(t('platform.created', { n: items.length }), 'success');
       refresh();
       onClose();
@@ -234,10 +234,7 @@ function PlanUploads({ onClose }) {
             {t('form.assignee')}
             <UserSelect users={assignable} value={form.assignee_id} onChange={set('assignee_id')} />
           </label>
-          <label>
-            {t('form.reviewer')}
-            <UserSelect users={reviewers} value={form.reviewer_id} onChange={set('reviewer_id')} placeholder={t('form.noReview')} />
-          </label>
+          <ReviewerNote assignable={assignable} assigneeId={form.assignee_id} />
           <div className="grid-2">
             <label>
               {t('platform.firstDate')}

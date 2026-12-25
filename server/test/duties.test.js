@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { DEMO_PASSWORD } from '../src/seed.js';
 import { localDate } from '../src/time.js';
-import { assignDutyReviewers, ensureWeeklyDuties, firstWeek, markMissed, weekStart, weeklyRoles } from '../src/weekly.js';
+import { ensureWeeklyDuties, firstWeek, markMissed, weekStart, weeklyRoles } from '../src/weekly.js';
+import { assignReviewers } from '../src/reviewers.js';
 import { sendReminders } from '../src/reminders.js';
 import { roleSopFor } from '../../client/src/roleSops.js';
 import { testDb } from './helpers.js';
@@ -94,7 +95,7 @@ test('duties left from past weeks are marked missed, once, and stop counting as 
   assert.equal(await status(todo), 'todo');
 
   // Finished late: sent and approved like any other.
-  await assignDutyReviewers(db);
+  await assignReviewers(db);
   assert.equal((await asst.call('PATCH', `/tasks/${started}`, { status: 'in_review' })).status, 200);
   assert.equal((await head.call('POST', `/tasks/${started}/review`, { decision: 'approve' })).body.status, 'done');
 });
@@ -113,10 +114,10 @@ test('a repeating task is missed once the next one exists', async () => {
 
 test('duties made before someone had a manager get that manager as reviewer', async () => {
   const id = await pastDuty(asst.user.id, shift(week, -70), 'todo', { reporter: asst.user.id });
-  assert.ok((await assignDutyReviewers(db)) >= 1);
+  assert.ok((await assignReviewers(db)) >= 1);
   const t = await db.get('SELECT reporter_id, reviewer_id FROM tasks WHERE id = ?', [id]);
   assert.deepEqual([t.reporter_id, t.reviewer_id], [head.user.id, head.user.id]);
-  assert.equal(await assignDutyReviewers(db), 0);
+  assert.equal(await assignReviewers(db), 0);
 });
 
 test('people tick and send their weekly duties; only managers change or delete them', async () => {
@@ -128,7 +129,7 @@ test('people tick and send their weekly duties; only managers change or delete t
   assert.equal((await head.call('GET', url)).body.duty_locked, false);
 
   assert.equal((await asst.call('DELETE', url)).status, 403);
-  for (const change of [{ due_date: localDate(30) }, { title: 'Nothing to do' }, { assignee_id: head.user.id }, { reviewer_id: null }]) {
+  for (const change of [{ due_date: localDate(30) }, { title: 'Nothing to do' }, { assignee_id: head.user.id }]) {
     assert.equal((await asst.call('PATCH', url, change)).status, 403, JSON.stringify(change));
   }
   const step = mine.checklist[0];

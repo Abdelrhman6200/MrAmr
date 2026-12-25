@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../context.jsx';
-import { Modal, TrackPicker, TypeOptions, UserSelect, typesFor, useSops, useTaskDialog } from './ui.jsx';
+import { Modal, ReviewerNote, TrackPicker, TypeOptions, UserSelect, reviewerOf, typesFor, useSops, useTaskDialog } from './ui.jsx';
 import { sopSteps } from '../sops.js';
 
 export default function TaskForm() {
-  const { meta, user, refresh, notify, reviewers, t, lang, priorityLabel, statusLabel } = useApp();
+  const { meta, user, refresh, notify, t, lang, priorityLabel, statusLabel, isUserAdmin, reportIds } = useApp();
   const [sops] = useSops();
   // The checklist follows the type's SOP until someone edits it by hand.
   const [ownChecklist, setOwnChecklist] = useState(false);
@@ -23,7 +23,6 @@ export default function TaskForm() {
     status: params.get('new_status') || 'todo',
     priority: 'medium',
     assignee_id: params.get('new_assignee_id') ? Number(params.get('new_assignee_id')) : user.id,
-    reviewer_id: null,
     due_date: params.get('new_due_date') || '',
     estimate_hours: '',
     tags: '',
@@ -65,7 +64,11 @@ export default function TaskForm() {
     }
   };
 
-  const statuses = meta.statuses.filter((s) => !s.system && (s.key !== 'done' || !form.reviewer_id));
+  // Work goes to the assignee's manager before it is done, unless whoever adds it could
+  // approve it (nobody approves their own).
+  const reviewer = reviewerOf(assignable, form.assignee_id);
+  const canApprove = !reviewer || (form.assignee_id !== user.id && (isUserAdmin || reviewer.id === user.id || reportIds.has(reviewer.id)));
+  const statuses = meta.statuses.filter((s) => !s.system && (s.key !== 'done' || canApprove));
 
   return (
     <Modal
@@ -129,15 +132,12 @@ export default function TaskForm() {
             {t('form.assignee')}
             <UserSelect users={assignable} value={form.assignee_id} onChange={set('assignee_id')} />
           </label>
-          <label>
-            {t('form.reviewer')} <span className="hint">{t('form.reviewerHint')}</span>
-            <UserSelect users={reviewers} value={form.reviewer_id} onChange={set('reviewer_id')} placeholder={t('form.noReview')} />
-          </label>
+          <ReviewerNote assignable={assignable} assigneeId={form.assignee_id} />
           <label>
             {t('form.status')}
             <select value={form.status} onChange={set('status')}>
               {statuses.map((s) => (
-                <option key={s.key} value={s.key} disabled={s.key === 'in_review' && !form.reviewer_id}>
+                <option key={s.key} value={s.key} disabled={s.key === 'in_review' && !reviewer}>
                   {statusLabel(s.key)}
                 </option>
               ))}

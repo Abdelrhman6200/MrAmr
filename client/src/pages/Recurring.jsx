@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../context.jsx';
 import Icon from '../components/Icon.jsx';
-import { Avatar, Empty, Spinner, TrackPicker, TrackTag, TypeOptions, TypeTag, UserSelect, formatDate } from '../components/ui.jsx';
+import { Avatar, Empty, Spinner, TrackPicker, TrackTag, TypeOptions, TypeTag, ReviewerNote, UserSelect, formatDate } from '../components/ui.jsx';
 
-const blank = (user) => ({ title: '', description: '', type: 'general', priority: 'medium', assignee_id: user.id, reviewer_id: null, track: '', frequency: 'weekly', weekday: 0, month_day: 1 });
+const blank = (user) => ({ title: '', description: '', type: 'general', priority: 'medium', assignee_id: user.id, track: '', frequency: 'weekly', weekday: 0, month_day: 1 });
 
 // Work that repeats: each day, week or month it becomes a task of its own,
 // with its type's SOP as the checklist.
@@ -95,7 +95,7 @@ export default function Recurring() {
 }
 
 function RecurringForm({ form, setForm, onSubmit }) {
-  const { meta, reviewers, t, priorityLabel } = useApp();
+  const { meta, t, priorityLabel } = useApp();
   const [assignable, setAssignable] = useState([]);
   useEffect(() => {
     api.get('/users/assignable').then(setAssignable).catch(() => {});
@@ -119,10 +119,7 @@ function RecurringForm({ form, setForm, onSubmit }) {
           {t('form.assignee')}
           <UserSelect users={assignable} value={form.assignee_id} onChange={set('assignee_id')} allowEmpty={false} />
         </label>
-        <label>
-          {t('form.reviewer')}
-          <UserSelect users={reviewers} value={form.reviewer_id} onChange={set('reviewer_id')} placeholder={t('form.noReview')} />
-        </label>
+        <ReviewerNote assignable={assignable} assigneeId={form.assignee_id} />
         <label>
           {t('rec.frequency')}
           <select value={form.frequency} onChange={set('frequency')}>

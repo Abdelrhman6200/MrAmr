@@ -2,13 +2,14 @@
 // created, unfinished ones from past weeks are marked missed, and reminders go
 // out. Runs from the daily cron, or the day's first request if that comes
 // earlier. Every step is safe to repeat and to run from several instances.
-import { assignDutyReviewers, ensureRecurring, ensureWeeklyDuties, markMissed } from './weekly.js';
+import { ensureRecurring, ensureWeeklyDuties, markMissed } from './weekly.js';
+import { assignReviewers } from './reviewers.js';
 import { sendReminders } from './reminders.js';
 
 export async function dailyWork(db) {
   await ensureWeeklyDuties(db);
   await ensureRecurring(db);
-  await assignDutyReviewers(db);
+  await assignReviewers(db);
   await markMissed(db);
   await sendReminders(db);
 }

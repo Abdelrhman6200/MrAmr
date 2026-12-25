@@ -68,6 +68,17 @@ export function Board({ tasks, onChanged, newTaskDefaults = {} }) {
       await api.patch(`/tasks/${id}`, { status });
       onChanged?.();
     } catch (err) {
+      // Finished work goes to the manager first, so "done" sends it to them.
+      if (err.code === 'needs_review' && task.status !== 'in_review') return sendToReview(id, task);
+      notify(err.message, 'error');
+    }
+  };
+  const sendToReview = async (id, task) => {
+    try {
+      await api.patch(`/tasks/${id}`, { status: 'in_review' });
+      notify(t('tasks.sentToReview', { name: task.reviewer_name }), 'success');
+      onChanged?.();
+    } catch (err) {
       notify(err.message, 'error');
     }
   };

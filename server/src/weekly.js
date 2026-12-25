@@ -6,7 +6,8 @@
 // Two kinds of role have one: those in meta WEEKLY_DUTIES (the assistants), and
 // any role a manager switched on from the SOPs page, whose checklist is the
 // "every week" part of the role's own SOP (see weeklyRoles).
-import { ROLES, WEEKLY_DUTIES, isManagerRole } from './meta.js';
+import { ROLES, WEEKLY_DUTIES } from './meta.js';
+import { managerFinder } from './reviewers.js';
 import { localDate, nowUtc } from './time.js';
 import { translate } from '../../client/src/i18n.js';
 import { roleSopFor } from '../../client/src/roleSops.js';
@@ -42,7 +43,7 @@ export async function ensureWeeklyDuties(db, week = weekStart()) {
   const started = Object.entries(await weeklyRoles(db)).filter(([, from]) => from <= week).map(([role]) => role);
   const roles = [...Object.keys(WEEKLY_DUTIES), ...started];
   const people = await db.all(
-    `SELECT u.id, u.name, u.role, u.language, u.manager_id, (SELECT role FROM users WHERE id = u.manager_id) AS manager_role FROM users u
+    `SELECT u.id, u.name, u.role, u.language, u.manager_id FROM users u
      WHERE u.active = 1 AND u.role = ANY(?::text[])
        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.assignee_id = u.id AND t.weekly_key = ?)
        AND NOT EXISTS (SELECT 1 FROM weekly_skips s WHERE s.user_id = u.id AND s.week = ?)`,
@@ -53,6 +54,7 @@ export async function ensureWeeklyDuties(db, week = weekStart()) {
     ? Object.fromEntries((await db.all("SELECT type, steps FROM sops WHERE type LIKE 'role:%'")).map((r) => [r.type, JSON.parse(r.steps)]))
     : {};
   const itemsFor = (role, lang) => (WEEKLY_DUTIES[role] ? WEEKLY_DUTIES[role].map((key) => translate(lang, key)) : roleSopFor(role, lang, custom).weekly);
+  const managerOf = managerFinder(await db.all('SELECT id, manager_id, role, active FROM users'));
   let created = 0;
   await db.tx(async (tx) => {
     for (const u of people) {
@@ -63,7 +65,7 @@ export async function ensureWeeklyDuties(db, week = weekStart()) {
       const task = await tx.get(
         `INSERT INTO tasks (title, description, type, priority, assignee_id, reporter_id, reviewer_id, start_date, due_date, weekly_key)
          VALUES (?, ?, 'weekly_duties', 'high', ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`,
-        [title, translate(lang, WEEKLY_DUTIES[u.role] ? 'weekly.description' : 'weekly.roleDescription'), u.id, u.manager_id ?? u.id, isManagerRole(u.manager_role) ? u.manager_id : null, week, shift(week, 6), week],
+        [title, translate(lang, WEEKLY_DUTIES[u.role] ? 'weekly.description' : 'weekly.roleDescription'), u.id, u.manager_id ?? u.id, managerOf(u.id), week, shift(week, 6), week],
       );
       if (!task) continue; // another instance got there first
       created++;
@@ -82,19 +84,6 @@ export async function ensureWeeklyDuties(db, week = weekStart()) {
     }
   });
   return created;
-}
-
-// Weekly duties go to the person's manager for review. Ones created before they
-// had a manager get theirs now, so nobody approves (or deletes) their own.
-export async function assignDutyReviewers(db) {
-  const managers = Object.keys(ROLES).filter(isManagerRole);
-  const { rowCount } = await db.run(
-    `UPDATE tasks t SET reviewer_id = m.id, reporter_id = CASE WHEN t.reporter_id = t.assignee_id THEN m.id ELSE t.reporter_id END
-     FROM users u JOIN users m ON m.id = u.manager_id AND m.active = 1 AND m.role = ANY(?::text[])
-     WHERE u.id = t.assignee_id AND t.weekly_key IS NOT NULL AND t.reviewer_id IS NULL AND t.status NOT IN ('done', 'in_review')`,
-    [managers],
-  );
-  return rowCount;
 }
 
 // Repeating work left unfinished when its period ends is marked missed instead of
@@ -147,13 +136,14 @@ export async function ensureRecurring(db, today = localDate()) {
   const missing = due.filter((x) => !have.has(`${x.r.id}:${x.period.key}`));
   if (!missing.length) return 0;
   const { stepsFor } = await import('./routes/sops.js');
+  const managerOf = managerFinder(await db.all('SELECT id, manager_id, role, active FROM users'));
   let created = 0;
   await db.tx(async (tx) => {
     for (const { r, period } of missing) {
       const task = await tx.get(
         `INSERT INTO tasks (project_id, title, description, type, priority, assignee_id, reporter_id, reviewer_id, start_date, due_date, track, recurring_id, recur_key)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`,
-        [r.project_id, r.title, r.description || '', r.type, r.priority, r.assignee_id, r.created_by ?? r.assignee_id, r.reviewer_id, period.key.length === 7 ? `${period.key}-01` : period.key, period.due, r.track || '', r.id, period.key],
+        [r.project_id, r.title, r.description || '', r.type, r.priority, r.assignee_id, r.created_by ?? r.assignee_id, managerOf(r.assignee_id), period.key.length === 7 ? `${period.key}-01` : period.key, period.due, r.track || '', r.id, period.key],
       );
       if (!task) continue; // another instance got there first
       created++;

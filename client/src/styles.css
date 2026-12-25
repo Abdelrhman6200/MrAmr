@@ -3481,6 +3481,15 @@ html[dir='rtl'] .gather-chip {
   width: auto;
 }
 
+/* Something the app decides, shown beside the fields people fill in */
+.fixed-value {
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+
 /* Weekly lists to approve, and who still has the password they were given */
 .list-reviews ul,
 .given-passwords ul {

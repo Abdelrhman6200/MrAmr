@@ -111,6 +111,7 @@ async function bulkWriter(tx, tr = (v) => v) {
 
 // Writers for sample projects and tasks; `ids` maps sample keys to user ids.
 function sampleHelpers(prepare, ids) {
+  const managers = Object.fromEntries([PEOPLE, ACADEMIC_PEOPLE, PLATFORM_PEOPLE, CS_LEAD_PEOPLE, MEDIA_PEOPLE].flat().map(([key, , , , manager]) => [key, manager]));
   const insProject = prepare('INSERT INTO projects (name, description, department, owner_id, status, start_date, due_date, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const insMember = prepare('INSERT INTO project_members (project_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING');
   const project = async (name, desc, dept, owner, members, color, due, status = 'active') => {
@@ -135,7 +136,7 @@ function sampleHelpers(prepare, ids) {
       priority,
       assignee ? ids[assignee] : null,
       ids[reporter],
-      opts.reviewer ? ids[opts.reviewer] : null,
+      ids[managers[assignee]] ?? null,
       due == null ? null : day(due),
       opts.est ?? null,
       opts.tags || '',
@@ -181,9 +182,8 @@ export async function seed(db, { ceo = null, lang = ceo?.language } = {}) {
 
 
     // Content
-    await task(physics, 'Record Lesson 1: Motion & Velocity', 'content', 'done', 'high', 'ins1', 'hoc', -6, { reviewer: 'cq', est: 6, tags: 'video,lesson', doneAgo: 5 });
+    await task(physics, 'Record Lesson 1: Motion & Velocity', 'content', 'done', 'high', 'ins1', 'hoc', -6, { est: 6, tags: 'video,lesson', doneAgo: 5 });
     const lesson2 = await task(physics, 'Record Lesson 2: Newton’s Laws', 'content', 'in_review', 'high', 'ins1', 'hoc', 1, {
-      reviewer: 'cq',
       est: 6,
       tags: 'video,lesson',
       desc: 'Cover all three laws with real-world examples. Include a 5-question quiz at the end.',
@@ -191,12 +191,11 @@ export async function seed(db, { ceo = null, lang = ceo?.language } = {}) {
       comments: [['ins1', 'Uploaded the final cut — ready for QA.']],
     });
     await task(physics, 'Record Lesson 3: Work & Energy', 'content', 'in_progress', 'medium', 'ins2', 'hoc', 5, {
-      reviewer: 'cq',
       est: 6,
       tags: 'video,lesson',
       checklist: [['Script approved', true], ['Recording', false], ['Editing', false]],
     });
-    await task(physics, 'Write worksheet for Lessons 1–3', 'content', 'todo', 'medium', 'ins3', 'hoc', 8, { reviewer: 'cq', est: 4, tags: 'worksheet' });
+    await task(physics, 'Write worksheet for Lessons 1–3', 'content', 'todo', 'medium', 'ins3', 'hoc', 8, { est: 4, tags: 'worksheet' });
     await task(physics, 'Fix audio sync on Lesson 1 intro', 'content', 'blocked', 'urgent', 'ins2', 'cq', -1, {
       desc: 'Audio drifts ~0.5s behind video after 02:10.',
       comments: [['ins2', 'Waiting on the raw footage backup from Systems Ops.']],
@@ -204,7 +203,7 @@ export async function seed(db, { ceo = null, lang = ceo?.language } = {}) {
     await task(physics, 'Approve Term 1 syllabus', 'content_review', 'done', 'high', 'hoc', 'ops', -12, { doneAgo: 11 });
 
     // Marketing
-    await task(campaign, 'Design social media creatives', 'campaign', 'in_progress', 'high', 'mkt1', 'mkt', 3, { reviewer: 'mkt', tags: 'social,design', est: 10 });
+    await task(campaign, 'Design social media creatives', 'campaign', 'in_progress', 'high', 'mkt1', 'mkt', 3, { tags: 'social,design', est: 10 });
     await task(campaign, 'Write email announcement sequence', 'campaign', 'todo', 'medium', 'mkt2', 'mkt', 6, { tags: 'email', est: 5 });
     await task(campaign, 'Film teaser video with instructor', 'campaign', 'todo', 'high', 'ins1', 'mkt', 9, { tags: 'video', desc: 'A 30-second teaser for Physics 101.' });
     await task(campaign, 'Launch paid ads', 'campaign', 'todo', 'urgent', 'mkt1', 'mkt', 12, { tags: 'ads' });
@@ -213,7 +212,6 @@ export async function seed(db, { ceo = null, lang = ceo?.language } = {}) {
     // Product / systems
     await task(release, 'Quiz engine: support image answers', 'feature', 'in_progress', 'high', 'po', 'po', 15, { tags: 'quiz', est: 16 });
     const safari = await task(release, 'Video player freezes on Safari', 'bug', 'todo', 'urgent', 'sys', 'cs', 2, {
-      reviewer: 'qc',
       tags: 'video,safari',
       desc: 'Reported by 14 students this week. Reproducible on Safari 17.',
       comments: [['cs', 'Raising this from the support queue — top complaint right now.']],
@@ -223,7 +221,7 @@ export async function seed(db, { ceo = null, lang = ceo?.language } = {}) {
 
     // Customer service
     await task(support, 'Answer refund tickets older than 3 days', 'support', 'in_progress', 'high', 'cs1', 'cs', 0, { tags: 'refunds' });
-    await task(support, 'Update FAQ: login & password reset', 'support', 'todo', 'medium', 'cs2', 'cs', 4, { reviewer: 'cs', tags: 'faq' });
+    await task(support, 'Update FAQ: login & password reset', 'support', 'todo', 'medium', 'cs2', 'cs', 4, { tags: 'faq' });
     await task(support, 'Weekly ticket summary for leadership', 'support', 'todo', 'low', 'cs', 'ceo', 2);
     await task(support, 'Call back students with failed payments', 'support', 'done', 'high', 'cs2', 'cs', -2, { doneAgo: 1 });
 
@@ -250,7 +248,6 @@ export async function seed(db, { ceo = null, lang = ceo?.language } = {}) {
     });
     await task(null, 'Interview candidates for Marketing Lead', 'general', 'todo', 'medium', 'ceo', 'mkt', 5, { tags: 'hiring' });
     const launchPlan = await task(null, 'Term 1 launch plan', 'operations', 'in_review', 'high', 'ops', 'ceo', 1, {
-      reviewer: 'ceo',
       desc: 'Timeline, owners and risks for launching Physics 101 on the platform and in the centers.',
       comments: [['ops', 'Ready for your sign-off. The main risk is the Safari video bug.']],
     });
@@ -324,7 +321,7 @@ export async function seed(db, { ceo = null, lang = ceo?.language } = {}) {
     await insAssign.run(nasr, ids.ins2, 'thu', '17:00', '19:00', 'Chemistry — Grade 11', round, ids.hoc);
 
     const insNote = prepare('INSERT INTO notifications (user_id, type, message, task_id, params) VALUES (?, ?, ?, ?, ?)');
-    await insNote.run(ids.cq, 'review_requested', 'Nour Adel requested your review on "Record Lesson 2: Newton’s Laws"', lesson2, JSON.stringify({ actor: 'Nour Adel', title: 'Record Lesson 2: Newton’s Laws' }));
+    await insNote.run(ids.hoc, 'review_requested', 'Nour Adel requested your review on "Record Lesson 2: Newton’s Laws"', lesson2, JSON.stringify({ actor: 'Nour Adel', title: 'Record Lesson 2: Newton’s Laws' }));
     await insNote.run(ids.sys, 'assigned', 'Rana Kamal assigned you "Video player freezes on Safari"', safari, JSON.stringify({ actor: 'Rana Kamal', title: 'Video player freezes on Safari' }));
 
     const ceoNote = prepare('INSERT INTO notifications (user_id, type, message, task_id, params, read) VALUES (?, ?, ?, ?, ?, 0)');
@@ -366,24 +363,22 @@ async function academicSample(prepare, ids, hash) {
     checklist: [['Group A (32 papers)', true], ['Group B (32 papers)', false], ['Enter the marks', false]],
   });
   await task(chem, 'Proctor the monthly exam — Maadi Center', 'exam_proctoring', 'todo', 'high', 'asst2', 'acad', 2, { track: 'general,azhar', desc: 'Friday 10:00–12:00, hall 2. Be there 30 minutes early.' });
-  await task(chem, 'Grade the monthly exam papers — Maadi Center', 'exam_grading', 'todo', 'high', 'asst2', 'acad', 4, { track: 'general,azhar', reviewer: 'acad' });
+  await task(chem, 'Grade the monthly exam papers — Maadi Center', 'exam_grading', 'todo', 'high', 'asst2', 'acad', 4, { track: 'general,azhar' });
   await task(chem, 'Take student questions — Heliopolis Saturday class', 'center_questions', 'todo', 'medium', 'asst3', 'acad', 1, { track: 'azhar' });
   await task(chem, 'Grade Lesson 3 homework — Azhar group', 'hw_grading', 'done', 'medium', 'asst3', 'acad', -3, { track: 'azhar', doneAgo: 3 });
 
   // Exams and answers
   await task(chem, 'Write the October exam — models A and B', 'exam_papers', 'in_progress', 'urgent', 'asst1', 'acad', 3, {
     track: 'general',
-    reviewer: 'acad',
     checklist: [['Model A', true], ['Model B', false], ['Mark scheme', false]],
   });
-  await task(chem, 'Answers for the October exam', 'exam_answers', 'todo', 'high', 'asst3', 'acad', 5, { track: 'general', reviewer: 'acad' });
+  await task(chem, 'Answers for the October exam', 'exam_answers', 'todo', 'high', 'asst3', 'acad', 5, { track: 'general' });
   await task(chem, 'Review the model answer for exam 3', 'model_answer_review', 'in_review', 'high', 'asst2', 'acad', 1, {
     track: 'general',
-    reviewer: 'acad',
     comments: [['asst2', 'Checked every answer against the book. Question 7 had a wrong unit — fixed.']],
   });
-  await task(chem, 'Homework 5 model answer (General)', 'hw_model_answer', 'done', 'medium', 'asst1', 'acad', -1, { track: 'general', reviewer: 'acad', doneAgo: 1 });
-  await task(chem, 'Homework 5 model answer (Azhar)', 'hw_model_answer', 'in_progress', 'medium', 'asst3', 'acad', 2, { track: 'azhar', reviewer: 'acad' });
+  await task(chem, 'Homework 5 model answer (General)', 'hw_model_answer', 'done', 'medium', 'asst1', 'acad', -1, { track: 'general', doneAgo: 1 });
+  await task(chem, 'Homework 5 model answer (Azhar)', 'hw_model_answer', 'in_progress', 'medium', 'asst3', 'acad', 2, { track: 'azhar' });
   await task(chem, 'Review the Homework 5 answer key', 'answer_key_review', 'todo', 'medium', 'asst2', 'acad', 3, { track: 'azhar' });
 
   // On the platform
@@ -391,7 +386,7 @@ async function academicSample(prepare, ids, hash) {
   await task(chem, 'Grade the essay questions on the platform — Quiz 6', 'essay_grading', 'todo', 'high', 'asst1', 'acad', 3, { track: 'general' });
 
   // Baccalaureate
-  await task(bac, 'Baccalaureate: exam model for Unit 1', 'exam_papers', 'todo', 'high', 'asst2', 'acad', 6, { track: 'baccalaureate', reviewer: 'acad' });
+  await task(bac, 'Baccalaureate: exam model for Unit 1', 'exam_papers', 'todo', 'high', 'asst2', 'acad', 6, { track: 'baccalaureate' });
   await task(bac, 'Baccalaureate: answer student questions on the platform', 'platform_questions', 'in_progress', 'medium', 'asst3', 'acad', 1, { track: 'baccalaureate' });
 
   // Last week's duties
@@ -399,7 +394,6 @@ async function academicSample(prepare, ids, hash) {
   const items = ['Solve external book 1', 'Solve external book 2', 'Solve external book 3', 'Solve the teacher’s book', 'Solve the exam', 'Attend the class'];
   for (const [who, done, status] of [['asst1', 6, 'done'], ['asst2', 5, 'in_progress'], ['asst3', 6, 'done']]) {
     await task(null, `Weekly duties — week of ${last}`, 'weekly_duties', status, 'high', who, 'acad', -2, {
-      reviewer: 'acad',
       week: last,
       doneAgo: 2,
       desc: 'Every week: solve the three external books, the teacher’s book and the exam, and attend the class.',
@@ -449,7 +443,7 @@ async function platformSample(prepare, ids, hash) {
   }
 
   // Exams
-  await task(term, 'Physics Unit 1 exam on the platform', 'platform_exam', 'in_progress', 'urgent', 'plat2', 'po', 2, { track: 'general,azhar', reviewer: 'po', checklist: sop('platform_exam', 3) });
+  await task(term, 'Physics Unit 1 exam on the platform', 'platform_exam', 'in_progress', 'urgent', 'plat2', 'po', 2, { track: 'general,azhar', checklist: sop('platform_exam', 3) });
   await task(term, 'Chemistry Quiz 6 on the platform', 'platform_exam', 'done', 'high', 'plat2', 'po', -4, { track: 'general', doneAgo: 4, checklist: sop('platform_exam', 7) });
   await task(term, 'Publish the results of Physics Quiz 5', 'exam_results', 'todo', 'high', 'plat2', 'po', 1, { checklist: sop('exam_results', 1) });
 
@@ -488,7 +482,6 @@ async function csLeadSample(prepare, ids, hash) {
   await task(null, 'Score 5 of Youssef’s calls this week', 'call_quality', 'in_progress', 'medium', 'csl', 'cs', 2, { checklist: sop('call_quality', 1) });
   await task(null, 'Train Youssef on the refund script', 'training', 'todo', 'high', 'csl', 'cs', 4, { checklist: sop('training') });
   await task(null, 'Student cannot open Lesson 4 on his phone', 'support', 'in_progress', 'high', 'cs3', 'csl', 0, {
-    reviewer: 'csl',
     checklist: sop('support', 2),
   });
   await prepare('INSERT INTO delegations (user_id, deputy_id, starts_on, ends_on, note, created_by) VALUES (?, ?, ?, ?, ?, ?)').run(
@@ -511,7 +504,7 @@ async function mediaSample(prepare, ids, hash) {
   const { task } = sampleHelpers(prepare, ids);
   const sop = (type, done = 0) => SOPS[type].en.steps.map((s, i) => [s.text, i < done, s.required]);
   await task(null, 'Film Physics Lesson 5: Circular Motion with Youssef', 'filming', 'todo', 'high', 'med1', 'hoc', 1, { checklist: sop('filming', 1) });
-  await task(null, 'Edit Physics Lesson 4: Momentum', 'video_editing', 'in_progress', 'high', 'med2', 'hoc', 2, { reviewer: ids.cq ? 'cq' : null, checklist: sop('video_editing', 3) });
+  await task(null, 'Edit Physics Lesson 4: Momentum', 'video_editing', 'in_progress', 'high', 'med2', 'hoc', 2, { checklist: sop('video_editing', 3) });
   await task(null, 'Edit Physics Lesson 3: Work & Energy', 'video_editing', 'done', 'medium', 'med2', 'hoc', -4, { doneAgo: 3, checklist: sop('video_editing', 7) });
   if (ids.mkt) {
     await task(null, 'Photo shoot for the Back-to-School campaign', 'filming', 'todo', 'medium', 'med1', 'mkt', 4, { tags: 'campaign', checklist: sop('filming') });

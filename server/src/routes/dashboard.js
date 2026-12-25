@@ -22,7 +22,7 @@ export default function dashboardRoutes({ db, access }) {
         [me.id, today],
       ),
       // Including the reviews of managers this person is acting for today.
-      db.all(`${TASK_SELECT} WHERE t.reviewer_id = ANY(?::int[]) AND t.status = 'in_review' ORDER BY t.updated_at`, [[me.id, ...access.covering(me.id)]]),
+      db.all(`${TASK_SELECT} WHERE t.reviewer_id = ANY(?::int[]) AND t.assignee_id IS DISTINCT FROM ? AND t.status = 'in_review' ORDER BY t.updated_at`, [[me.id, ...access.covering(me.id)], me.id]),
       db.all(
         `${TASK_SELECT} WHERE t.reporter_id = ? AND (t.assignee_id IS NULL OR t.assignee_id != ?) AND t.status NOT IN ${CLOSED}
          ORDER BY t.due_date IS NULL, t.due_date LIMIT 10`,

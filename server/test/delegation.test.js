@@ -69,13 +69,20 @@ test('a deputy acts for the manager while the delegation lasts', async () => {
   assert.ok(team.some((t) => t.assignee_id === other.user.id));
 
   // Reviews meant for the head reach the deputy, who can decide them.
-  const t = (await other.call('POST', '/tasks', { title: 'FAQ update for review', reviewer_id: head.user.id, checklist: [] })).body;
+  const t = (await other.call('POST', '/tasks', { title: 'FAQ update for review', checklist: [] })).body;
   assert.equal((await other.call('PATCH', `/tasks/${t.id}`, { status: 'in_review' })).status, 200);
   const copy = (await agent.call('GET', '/notifications')).body.items.find((n) => n.type === 'review_requested' && n.task_id === t.id);
   assert.equal(copy.params.for, head.user.id);
   assert.ok((await agent.call('GET', '/tasks?scope=review')).body.some((x) => x.id === t.id));
   assert.ok((await agent.call('GET', '/dashboard')).body.reviewQueue.some((x) => x.id === t.id));
   assert.equal((await agent.call('POST', `/tasks/${t.id}/review`, { decision: 'approve' })).status, 200);
+
+  // Their own work still needs someone else, even while they act for their manager.
+  const own = (await agent.call('POST', '/tasks', { title: 'The deputy’s own work', status: 'in_review' })).body;
+  assert.equal(own.reviewer_id, head.user.id);
+  assert.ok(!(await agent.call('GET', '/tasks?scope=review')).body.some((x) => x.id === own.id));
+  assert.ok(!(await agent.call('GET', '/dashboard')).body.reviewQueue.some((x) => x.id === own.id));
+  assert.equal((await agent.call('POST', `/tasks/${own.id}/review`, { decision: 'approve' })).status, 403);
 
   // Cancelled: the rights go with it.
   assert.equal((await head.call('DELETE', `/delegations/${set.body.id}`)).status, 204);
@@ -94,6 +101,7 @@ test('a manager hands an absent agent’s open tasks and calls to a colleague', 
   const moved = await head.call('POST', '/delegations/handover', { from_id: from.user.id, to_id: to.user.id });
   assert.deepEqual(moved.body, before);
   assert.deepEqual((await head.call('GET', `/delegations/open-work/${from.user.id}`)).body, { tasks: 0, calls: 0 });
+  assert.ok(!(await db.get("SELECT 1 FROM tasks WHERE assignee_id = ? AND status <> 'done' AND reviewer_id IS DISTINCT FROM ?", [to.user.id, to.user.manager_id])));
   const note = (await to.call('GET', '/notifications')).body.items.find((n) => n.type === 'handover');
   assert.equal(note.params.tasks, before.tasks);
 });

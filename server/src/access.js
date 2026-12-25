@@ -11,11 +11,12 @@
 // - People lists and the org chart show a team alone: your department, your
 //   reporting line, the managers above you, and anyone you cover for.
 //   Leadership (Head of Company, Operations Manager) sees everyone.
-// - Only a manager can review a task (see reviewerIds).
+// - A task is reviewed by its assignee's manager (see reviewers.js).
 // - A deputy acting for a manager (a delegation covering today) also has that
 //   manager's reporting line and reviews, as if it were their own.
 import { bump, readCounter } from './db.js';
 import { departmentOf, isLeadRole, isLeadership, isManagerRole } from './meta.js';
+import { managerFinder } from './reviewers.js';
 import { localDate } from './time.js';
 
 export const isCeo = (user) => user.role === 'ceo';
@@ -57,7 +58,7 @@ export function makeAccess(db) {
       if (!deputies.has(d.user_id)) deputies.set(d.user_id, []);
       deputies.get(d.user_id).push(d.deputy_id);
     }
-    org = { rows, children, reports: new Map(), effective: new Map(), covering, deputies, day: today };
+    org = { rows, managerOf: managerFinder(rows), children, reports: new Map(), effective: new Map(), covering, deputies, day: today };
     orgVersion = version;
   }
 
@@ -183,19 +184,10 @@ export function makeAccess(db) {
     return managesTaskProject(user, task);
   }
 
-  // Who may change or remove a task's reviewer once one is set. The assignee alone
-  // may not, otherwise they could drop the review and mark their own work done.
-  // Adding a reviewer to a task without one only needs edit rights.
-  async function canChangeReviewer(user, task) {
-    if (task.reviewer_id == null) return canEditTask(user, task);
-    if (seesAll(user) || task.reporter_id === user.id || task.reviewer_id === user.id) return true;
-    if (task.assignee_id != null && reportsOf(user.id).has(task.assignee_id)) return true;
-    return managesTaskProject(user, task);
-  }
-
   // Reviewer can approve; so can anyone managing the reviewer, and leadership.
+  // Nobody approves their own work, not even while acting for their manager.
   function canReviewTask(user, task) {
-    if (task.reviewer_id == null) return false;
+    if (task.reviewer_id == null || task.assignee_id === user.id) return false;
     return seesAll(user) || task.reviewer_id === user.id || reportsOf(user.id).has(task.reviewer_id) || covering(user.id).has(task.reviewer_id);
   }
 
@@ -239,10 +231,11 @@ export function makeAccess(db) {
     return new Set([...ids].filter((id) => rows.some((r) => r.id === id)));
   }
 
-  // Who can review a task: managers (managers, team leaders and the Head of Company).
-  const reviewerIds = () => new Set(chart().rows.filter((r) => r.active && isManagerRole(r.role)).map((r) => r.id));
+  // Who reviews someone's work (see reviewers.js).
+  const managerOf = (userId) => (userId == null ? null : chart().managerOf(userId));
 
   return {
+    seesAll,
     sync,
     invalidate,
     reportsOf,
@@ -263,10 +256,9 @@ export function makeAccess(db) {
     canDeleteTask,
     managesDuty,
     canReviewTask,
-    canChangeReviewer,
     assignableIds,
     canAdminUsers,
     visibleIds,
-    reviewerIds,
+    managerOf,
   };
 }

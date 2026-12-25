@@ -82,7 +82,7 @@ test('two agents claiming the same call on different instances: only one gets it
 });
 
 test('a reviewer approving twice at once completes the task once', async () => {
-  const task = (await api('ins1', 'POST', '/tasks', { title: 'Race review', reviewer_id: ids.hoc, status: 'in_review' })).body;
+  const task = (await api('ins1', 'POST', '/tasks', { title: 'Race review', status: 'in_review' })).body;
   const results = await Promise.all([
     api('hoc', 'POST', `/tasks/${task.id}/review`, { decision: 'approve' }, bases[0]),
     api('hoc', 'POST', `/tasks/${task.id}/review`, { decision: 'approve' }, bases[1]),
